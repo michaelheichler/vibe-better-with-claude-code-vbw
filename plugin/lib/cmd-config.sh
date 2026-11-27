@@ -21,6 +21,7 @@
 # sound (off, or a folder name under assets/audio/ that holds an mp3: the panel's "needs you"
 # sound plays from that folder; "default" removes it and the panel picks among every shipped sound;
 # this clone's own choice, kept with check_jobs in the clone's settings file, not in the record),
+# Note that test_author stays local because test agents may differ by clone.
 # mcp (entries separated by spaces: SERVER, SERVER:read-only or SERVER:read-only=TOOL,TOOL; the MCP
 # servers whose tools the agents may use, "default" removes it; a record holding one is schema 7).
 
@@ -175,6 +176,32 @@ config_mcp_set() {
     | {server: .[0], read_only: (if .[1] == "open" then false elif .[1] == "all" then true else (.[2] | split(",")) end)}]' --arg l "$lines"
 }
 
+config_test_author_set() {
+  local value="$1" json
+  if [ "$value" = default ]; then
+    vbw_clone_setting_set test_author default
+  else
+    json=$(jq -cne --arg v "$value" '$v | '"$VBW_TEST_AUTHOR_FILTER") \
+      || vbw_usage_error 'test_author must be [plugin:]name using letters, digits, dots, hyphens or underscores. Use a plugin other than vbw, or use default to unset it'
+    vbw_clone_setting_set test_author "$json"
+  fi
+}
+
+config_list() {
+  printf 'check_jobs: %s (%s)\n' "$(vbw_check_jobs)" "$(vbw_check_jobs_source)"
+  config_machine_limit_line
+  printf 'sound: %s\n' "$(config_sound_value)"
+  local test_author
+  test_author=$(vbw_test_author)
+  printf 'test_author: %s\n' "${test_author:-none}"
+  record_read | jq -r --argjson p "$VBW_PROFILES" '.settings as $s
+    | "profile: \($s.profile)", "autonomy: \($s.autonomy // "balanced")", "autonomy_cap: \($s.autonomy_cap)", "rigor: \($s.rigor // "auto")", "motion: \($s.motion // "default")", "command_timeout: \($s.command_timeout // 3600) seconds",
+      "check_budget: \($s.check_budget // 120) seconds a unit (reported, never enforced)",
+      ($p[$s.profile] + ($s.models // {}) | (if ((.qa // "") | ascii_downcase | contains("haiku")) then .qa = "sonnet" else . end) | to_entries[] | "model.\(.key): \(.value)"),
+      ($p[$s.profile] | keys_unsorted[] as $r | "effort.\($r): \(($s.efforts // {})[$r] // "default")"),
+      "mcp: \(if ($s.mcp // null) == null then "none" else [$s.mcp[] | .server + (if .read_only == false then "" elif .read_only == true then ":read-only" else ":read-only=" + (.read_only | join(",")) end)] | join(" ") end)"'
+}
+
 cmd_config() {
   local sub="${1:-}"
   case "$sub" in
@@ -185,18 +212,12 @@ cmd_config() {
     *) vbw_usage_error "usage: vbw config | config models | config autonomy | config effort | config rigor [MODE] | config set KEY VALUE" ;;
   esac
   vbw_require_project
-  config_migrate_roles
+  if [ "$sub" != set ] || [ "$2" != test_author ]; then
+    config_migrate_roles
+  fi
   case "$sub" in
     "")
-      printf 'check_jobs: %s (%s)\n' "$(vbw_check_jobs)" "$(vbw_check_jobs_source)"
-      config_machine_limit_line
-      printf 'sound: %s\n' "$(config_sound_value)"
-      record_read | jq -r --argjson p "$VBW_PROFILES" '.settings as $s
-        | "profile: \($s.profile)", "autonomy: \($s.autonomy // "balanced")", "autonomy_cap: \($s.autonomy_cap)", "rigor: \($s.rigor // "auto")", "motion: \($s.motion // "default")", "command_timeout: \($s.command_timeout // 3600) seconds",
-          "check_budget: \($s.check_budget // 120) seconds a unit (reported, never enforced)",
-          ($p[$s.profile] + ($s.models // {}) | (if ((.qa // "") | ascii_downcase | contains("haiku")) then .qa = "sonnet" else . end) | to_entries[] | "model.\(.key): \(.value)"),
-          ($p[$s.profile] | keys_unsorted[] as $r | "effort.\($r): \(($s.efforts // {})[$r] // "default")"),
-          "mcp: \(if ($s.mcp // null) == null then "none" else [$s.mcp[] | .server + (if .read_only == false then "" elif .read_only == true then ":read-only" else ":read-only=" + (.read_only | join(",")) end)] | join(" ") end)"'
+      config_list
       ;;
     models)
       record_read | jq -c --argjson p "$VBW_PROFILES" '$p[.settings.profile] + (.settings.models // {}) | (if ((.qa // "") | ascii_downcase | contains("haiku")) then .qa = "sonnet" else . end)'
@@ -237,6 +258,7 @@ cmd_config() {
               [ -n "$(config_sound_names | awk -v v="$value" '$0 == v')" ] || config_sound_usage
               vbw_clone_setting_set sound "\"$value\"" ;;
           esac ;;
+        test_author) config_test_author_set "$value" ;;
         check_jobs)
           case "$value" in
             default) ;;
@@ -281,7 +303,7 @@ cmd_config() {
             low|medium|high|xhigh|max) record_update '.settings.efforts = ((.settings.efforts // {}) + {($r): $v})' --arg r "${key#effort.}" --arg v "$value" ;;
             *) vbw_usage_error "$key must be low, medium, high, xhigh or max (or default): how hard that helper thinks at every step, over the profile's choice" ;;
           esac ;;
-        *) vbw_usage_error "unknown setting $key (profile, autonomy, autonomy_cap, motion, sound, check_jobs, command_timeout, check_budget, mcp, model.ROLE or effort.ROLE for $VBW_ROLES)" ;;
+        *) vbw_usage_error "unknown setting $key (profile, autonomy, autonomy_cap, motion, sound, test_author, check_jobs, command_timeout, check_budget, mcp, model.ROLE or effort.ROLE for $VBW_ROLES)" ;;
       esac
       printf '%s = %s\n' "$key" "$value"
       ;;

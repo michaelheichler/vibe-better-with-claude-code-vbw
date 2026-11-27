@@ -366,6 +366,7 @@ Approval, checking and shipping always stop for you, whatever the preset. Autono
 | `mcp` | `SERVER` / `SERVER:read-only` / `SERVER:read-only=TOOL,TOOL`, separated by spaces / `default` | The MCP servers whose tools VBW's agents may use. Plain `SERVER`: only the agents that write (Dev, Debugger, Docs). `:read-only` marks a pure read-only server for every agent; `=TOOL,TOOL` names the read-only tools of a mixed server. Default: none |
 | `motion` | `full` / `calm` / `off` / `default` | Panel animation; `default` follows your interview level |
 | `sound` | `off` / a voice (`arnold`, `charlize`, `darth`, `eric`, `homer`, `peter`, `stephen`) / `default` | The panel's "needs you" sound: which voice, or none; `default` picks among all. Your own choice in this clone, not shared through git |
+| `test_author` | `name` / `plugin:name` / `default` | Stores an agent type for this clone. The `vbw:` prefix is not allowed. `default` clears it. It does not change who writes tests yet |
 | status line | `vbw statusline on` / `off` | The status line |
 
 Your own session keeps the model you chose with `/model`; it must be Sonnet, Opus or Fable for auto mode.

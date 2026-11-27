@@ -214,7 +214,7 @@ next_decide() {
   [ -z "$hist" ] || runs="$(dirname "$hist")/run-times.json"
   out=$(printf '%s' "$record" | jq -c --argjson commit_failed "$(commit_failure_json)" --rawfile prev "$prev" --slurpfile approved_doc "$adoc" --argjson effort "$effort" --argjson tracked "$counts" --argjson approved "$approved" --arg waiting "$waiting" --argjson added_to "$added" --arg problems "$problems" --arg contract "$hash" \
     --argjson code_changed "$changed" --argjson legacy "$legacy" --slurpfile in <(printf '%s' "$digests") --slurpfile ch <(printf '%s' "$cache") --argjson fpv "$QA_FP_VERSION" --argjson profile "$profile" --arg session "$(vbw_session)" --arg holder "$holder" --argjson next_phase "$NP_NEXT_PHASE" --slurpfile tiers "$VBW_LIB/tiers.json" --slurpfile mf <(next_manifests) \
-    --argjson want_step "${NP_WANT_STEP:-0}" --argjson want_road "${NP_WANT_ROAD:-0}" --slurpfile note <(printf '%s' "$note") \
+    --arg test_author "$(vbw_test_author)" --argjson want_step "${NP_WANT_STEP:-0}" --argjson want_road "${NP_WANT_ROAD:-0}" --slurpfile note <(printf '%s' "$note") \
     --slurpfile h <(jq -c 'select(type == "object" and (.steps | type) == "array")' "$hist" 2> /dev/null) \
     --slurpfile runs <(jq -c 'select(type == "object" and (.runs | type) == "object")' "$runs" 2> /dev/null) \
     "$VBW_JQ_DEFS$VBW_QA_DEFS$VBW_STEP_DEFS$VBW_STEP_SIZE_DEFS$(road_expect_defs)$NEXT_PACKS_DEFS$RED_FIRST_DEFS"'. as $work | [qa_prog($in[0]; $ch[0])] as $qa

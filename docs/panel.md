@@ -490,9 +490,9 @@ check_jobs       [ − ]  6  [ + ]  default
 - A role's model row is named by the role, in the role's colour (the setting
   is `model.<role>`), and says `(set by you)` when you chose its model;
   otherwise the profile picks it.
-- `check_jobs` and `sound` are this clone's own, the autonomous run is this
-  chat's, and the status line and Dynamic workflows are this computer's, as the dim line under them says. Everything else is the
-  project's, shared through git.
+- `check_jobs` and `sound` apply to this clone, as does the CLI-only
+  `test_author` setting. The autonomous run applies to this chat. The status
+  line and Dynamic workflows apply to this computer. Git shares the other panel settings with the project.
 
 A press runs VBW's own command (`vbw config set KEY VALUE`, `vbw config rigor
 MODE` or `vbw statusline on|off`), then the tab reads `vbw config` and

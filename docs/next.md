@@ -62,6 +62,10 @@ interviewed: the router then follows the interview skill before any spec work.
 A workflow reads `args.profile` for its wording and falls back to the middle
 choices without it.
 
+Every JSON answer carries `test_author`: the agent type set for this clone or
+`null` when unset. The router passes it to every workflow as `args.test_author`.
+Workflows do not use it to select an agent yet.
+
 Every answer also carries `declined`: the texts of the suggestions you
 declined in this project (docs/interview.md), oldest first, or `[]`. The
 `suggest` skill never offers one of them again.

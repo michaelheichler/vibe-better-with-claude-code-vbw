@@ -139,6 +139,14 @@ vbw_clone_settings_file() {
   vbw_out '%s/vbw/settings.json\n' "$common"
 }
 
+VBW_TEST_AUTHOR_FILTER='strings | select(test("\\A(?!vbw:)([A-Za-z0-9._-]+:)?[A-Za-z0-9._-]+\\z"))'
+
+vbw_test_author() {
+  local file
+  file=$(vbw_clone_settings_file) || return 1
+  jq -rs 'select(length == 1) | .[0] | objects | .test_author | '"$VBW_TEST_AUTHOR_FILTER" "$file" 2> /dev/null || :
+}
+
 # vbw_cores_ok N: N is a whole number of at least 1: digits only, no leading
 # zero (it would read as octal), no sign, dot or trailing text.
 vbw_cores_ok() {
