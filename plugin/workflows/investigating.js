@@ -67,11 +67,47 @@ const DONE = {
   },
 }
 
+const TEST_RESULT = {
+  type: 'object',
+  required: ['files', 'cases', 'not_written', 'red_run', 'blockers', 'refused'],
+  properties: {
+    refused: REFUSED,
+    files: { type: 'array', items: { type: 'string' } },
+    cases: { type: 'array', items: { type: 'object', required: ['name', 'behaviour', 'regression', 'principle'],
+      properties: { name: { type: 'string' }, behaviour: { type: 'string' }, regression: { type: 'string' }, principle: { type: 'string' } } } },
+    not_written: { type: 'array', items: { type: 'object', required: ['name', 'reason'],
+      properties: { name: { type: 'string' }, reason: { type: 'string' } } } },
+    red_run: { type: 'object', required: ['command', 'exit', 'tail'],
+      properties: { command: { type: 'string' }, exit: { type: 'integer' }, tail: { type: 'string' } } },
+    blockers: { type: 'array', items: { type: 'string' } },
+  },
+}
+
+const regressionBlockers = regression => {
+  if (!regression) return ['the test author returned no result']
+  const blockers = Array.isArray(regression.blockers) ? regression.blockers.filter(text => typeof text === 'string') : []
+  if (blockers.length) return blockers
+  if (!Array.isArray(regression.files) || !regression.files.length) return ['the test author wrote no test file']
+  if (!(Number(regression.red_run?.exit) > 0)) return ['the regression test did not fail before the fix']
+  return []
+}
+
 if (fix) {
   phase('Fix')
-  const done = await ask(`Fix mode (steps 5 to 7). Fix this bug at its root cause, add a regression test, verify, and document.\n\nProblem: ${problem}\n\nDiagnosis: ${JSON.stringify(fix)}${voice}`,
+  const testAuthor = typeof args.test_author === 'string' ? args.test_author.trim() : ''
+  let regression = null
+  if (testAuthor) {
+    regression = await ask(`Write only the failing regression test for this diagnosis. Do not change production code or commit. Read .vbw/map.md for the project's test conventions if it exists. Add the case to the existing test file for the area. Create a file only when none exists. The first run must fail for the bug in the diagnosis. Report its command, exit code and output tail. For each case, report the behaviour it protects, the regression it catches and the principle it follows. Copy refusals into refused verbatim through their Next: line. Report any write or deletion you cannot make in blockers with the reason and the next step instead of asking a question.\n\nProblem: ${problem}\n\nDiagnosis: ${JSON.stringify(fix)}`,
+      { agentType: testAuthor, label: 'tests regression', phase: 'Fix', schema: TEST_RESULT })
+    const blockers = regressionBlockers(regression)
+    if (blockers.length) return reply({ blocked: { by: 'tests regression', blockers }, regression })
+  }
+  const prompt = regression
+    ? `Fix mode (steps 5 to 7, with a test author). Fix the bug at its root cause, verify, and document. The test author already wrote the regression test. Use the red run output to check that it failed for the diagnosed bug. Do not change any test or check file. If the fix needs a test change, return not_fixed and name the change in summary. After the fix, run the reported test command and require it to pass. Report the regression test file in regression_test. Run vbw prove in a VBW project and commit only production files you changed.\n\nProblem: ${problem}\n\nDiagnosis: ${JSON.stringify(fix)}\n\nRegression test files: ${JSON.stringify(regression.files)}\n\nRed run: ${JSON.stringify(regression.red_run)}${voice}`
+    : `Fix mode (steps 5 to 7). Fix this bug at its root cause, add a regression test, verify, and document.\n\nProblem: ${problem}\n\nDiagnosis: ${JSON.stringify(fix)}${voice}`
+  const done = await ask(prompt,
     Object.assign({ agentType: 'vbw:debugger', label: 'debugger fix', phase: 'Fix', schema: DONE }, model, effortOf('debugger', 'fix')))
-  return reply({ fixed: done })
+  return reply(regression ? { fixed: done, regression } : { fixed: done })
 }
 
 const LENSES = [

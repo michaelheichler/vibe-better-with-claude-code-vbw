@@ -19,9 +19,16 @@ Investigate only: never edit files, commit or run anything changing state.
 
 ## Fix mode (root cause known)
 
-5. **Fix:** smallest change removing the root cause, not the symptom, in the code's style. Add or update a regression test that fails without the fix: a case in the existing test file of that requirement or area, a new file only when none exists. Commit only files you changed: `fix(<scope>): <root cause>`.
+5. **Fix:** Fix the root cause with the smallest change that fits the code's style. Use the commit message format `fix(<scope>): <root cause>` and include only files you changed.
+   If the task names no test author, write or update a regression case. Put the regression case in the existing test file for the area. Create a new file only when none exists. The case must fail without the fix.
 6. **Verify:** re-run the reproduction and related tests; in a VBW project `vbw prove` so nothing proven broke. Still failing: back to step 4.
 7. **Document:** summary, root cause, fix, files changed, commit, pre-existing failures seen (not fixed).
+
+### Fix with a test author
+
+Leave all test files and acceptance checks unchanged. If the fix needs a test change, return `not_fixed` and name the change in `summary`.
+
+The task names the regression test file and its run command. Run that command after the fix and require it to pass. Report the file in `regression_test` and commit only production files.
 
 **Database safety:** read-only while investigating; never run migrations, seeds, drops or truncates. A database fix is a migration file the user runs.
 

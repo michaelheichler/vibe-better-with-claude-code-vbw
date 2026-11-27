@@ -15,7 +15,7 @@ standard: what good output is. Every write to the plan of record goes through
 | `vbw:verifying` | `qa` (built phases not yet verified on the proven code) | one QA agent for every phase, all at the same time | each phase's verdict recorded (`vbw qa record`), its findings as fixes (`vbw qa finding`) |
 | `vbw:mapping` | `spec` or `plan` on existing code without `.vbw/map.md` | Scouts, one per angle, then one merge | the map, saved to `.vbw/map.md` by `vbw run end --map` in the map run's record commit; a test or lint result in it is a snapshot marked with its commit and date, and no advice in the map rests on one; every test or lint command in its Tests section carries one of two marks, `ran as of <short commit>, <date>: <what happened, how long it took>` when a scout ran it, or `Not run` when none did, and the router chooses the spec's `## Commands` from them (#733; pinned at L1 by wording checks, at L3 only by the `mapnotrun` scenario of `tools/l3-suite.sh` once it has run); its Tests section names, per test framework, the command that runs one test file (run once while mapping) and what a new test file needs, so the Lead does not work it out while planning (#721) |
 | `vbw:researching` | the user runs `/vbw:research` | four Scouts (sources, practice, current state, this project), then one answer | a sourced answer with a recommendation |
-| `vbw:investigating` | the user runs `/vbw:debug` | three Debuggers (reproduce, trace, history), then one diagnosis; with the diagnosis given, one Debugger fixes it | the root cause with evidence and rejected hypotheses; or the fix, its regression test and commit |
+| `vbw:investigating` | the user runs `/vbw:debug` | three Debuggers (reproduce, trace, history), then one diagnoses. After the user approves the fix, the configured test author writes the failing regression test before the Debugger fixes the bug. Without a test author, the Debugger writes the test. | the root cause with evidence and rejected hypotheses, the fix with its regression test and commit, or blockers if the test hand-off stops |
 | `vbw:recommending` | after `vbw ship`, or the user asks `/vbw:vibe what's next` | one Architect | a recommendation: a top pick and up to two runners-up (docs/whats-next.md) |
 | `vbw:tooling` | the user runs `/vbw:skills`, or the interview, after the user agrees to a tool search | one Scout per angle (safety, quality, tests, skills) | a short sourced list of tools |
 
@@ -710,8 +710,10 @@ needed.
   nothing but its record.
 - **Scout**: research from one angle (codebase, web, documentation), verified
   and sourced, read-only.
-- **Debugger**: the scientific method: reproduce, hypothesize, evidence,
-  diagnose; in fix mode a minimal root-cause fix with a regression test.
+- **Debugger**: reproduces the bug, weighs hypotheses against evidence and
+  diagnoses the root cause. In fix mode it makes the smallest root-cause fix.
+  If the clone names a test author, the Debugger runs the test the author wrote
+  without editing tests or checks. Otherwise the Debugger writes the regression test.
 - **Docs**: documentation plans (README, changelog, guides, API and inline
   docs), concise and example-first; documentation files only.
 
