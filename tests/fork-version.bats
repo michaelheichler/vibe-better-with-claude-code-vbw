@@ -13,6 +13,10 @@ setup_file() {
   mkdir -p "$FAILING_MV"
   printf '%s\n' '#!/bin/bash' 'for last; do :; done' 'case "$last" in */.claude-plugin/marketplace.json) exit 1 ;; esac' 'exec /bin/mv "$@"' > "$FAILING_MV/mv"
   chmod +x "$FAILING_MV/mv"
+  export FAILING_RESTORE_MV="$BATS_FILE_TMPDIR/failing-restore-mv"
+  mkdir -p "$FAILING_RESTORE_MV"
+  printf '%s\n' '#!/bin/bash' 'for arg; do case "$arg" in *.backup.*) exit 1 ;; esac; done' 'for last; do :; done' 'case "$last" in */.claude-plugin/marketplace.json) exit 1 ;; esac' 'exec /bin/mv "$@"' > "$FAILING_RESTORE_MV/mv"
+  chmod +x "$FAILING_RESTORE_MV/mv"
 }
 
 setup() {
@@ -159,4 +163,13 @@ refused_with_argument() {
   run env PATH="$FAILING_MV:$PATH" bash "$COPY/tools/fork-version.sh" --next
   [ "$status" -ne 0 ] || { echo "accepted a failed write: $output"; false; }
   [ "$before" = "$(snapshot)" ] || { echo "got: $(versions)"; false; }
+}
+
+# Principle: The test fails when a real bug enters the code it exercises.
+@test "fork: --next whose restore also fails keeps the backup of a replaced file, holding the old version" {
+  local old=2.1.32-fork.1
+  seed "$old"
+  run env PATH="$FAILING_RESTORE_MV:$PATH" bash "$COPY/tools/fork-version.sh" --next
+  [ "$status" -ne 0 ] || { echo "accepted a failed write: $output"; false; }
+  [ "$(cat "$COPY"/VERSION.backup.*)" = "$old" ] || { echo "no backup of VERSION holding $old: $output"; false; }
 }
