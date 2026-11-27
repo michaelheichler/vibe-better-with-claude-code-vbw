@@ -71,7 +71,14 @@ Run these steps when swt-labs releases a new version. The example uses 2.1.33.
    git merge --continue
    ```
 
-5. List what came in, then run the test files of the changed areas with `/bin/bash`
+5. Move the fork version past the new upstream version. The merge left
+   upstream's `X.Y.Z` in the five version files.
+
+   ```sh
+   tools/fork-version.sh --next
+   ```
+
+6. List what came in, then run the test files of the changed areas with `/bin/bash`
    first on the path. Never rely on the host shell alone, because the kernel's
    floor is macOS bash 3.2.
 
@@ -80,23 +87,23 @@ Run these steps when swt-labs releases a new version. The example uses 2.1.33.
    PATH="/bin:$PATH" bats tests/<changed-area>.bats
    ```
 
-6. Push `main` to the fork. This push is the deployment.
+7. Push `main` to the fork. This push is the deployment.
 
    ```sh
    git push fork main
    ```
 
-7. Read the CI run that the push starts. Accept a red run when every failing
+8. Read the CI run that the push starts. Accept a red run when every failing
    case has a known name, such as the #8 guard cases while that ticket is open.
    Fix any other failure on `main` before the next sync.
 
 A feature branch follows the same shape. Create it from `main`, commit, merge it
-back into local `main` with `--no-ff`, push `main` to the fork, then delete the
-branch.
+back into local `main` with `--no-ff`, run `tools/fork-version.sh --next` once,
+push `main` to the fork, then delete the branch. Every feature change pushed to
+`main` runs it once before the push.
 
 If a conflict lands in a file the fork never edits, take upstream's copy without
-re-applying anything and run `bash tools/bump-version.sh --verify`. That check
-passes today and reports 2.1.32 in all five version files.
+reapplying anything. Follow the version rule below before pushing.
 
 ## What CI runs
 
@@ -167,10 +174,9 @@ The fork should stay out of `plugin/workflows/mapping.js`,
 `researching.js`, `tooling.js`, `recommending.js`, and `verifying.js`. No ticket
 touches them, so a conflict there means the change set drifted.
 
-## Files the fork never edits
+## Files the fork never edits by hand
 
-`bash tools/bump-version.sh --files` lists five files, and the fork treats all of
-them as upstream's.
+`bash tools/bump-version.sh --files` lists the five version files.
 
 - `VERSION`
 - `plugin/VERSION`
@@ -178,10 +184,10 @@ them as upstream's.
 - `.claude-plugin/marketplace.json`
 - `marketplace.json`
 
-`plugin/CHANGELOG.md` joins them. The maintainer bumps the version and writes the
-changelog, and the fork's version must match upstream's so an installed copy
-reports the truth. On a conflict take upstream's version wholesale, then run
-`bash tools/bump-version.sh --verify`.
+The fork edits these files only with `tools/fork-version.sh --next`. Run it once
+per fork change pushed to `main` and once after each upstream sync. The sync
+merge takes upstream's `X.Y.Z` in all five files before the tool runs. The fork
+never edits `plugin/CHANGELOG.md`.
 
 ## Installing VBW from the fork
 
@@ -266,8 +272,8 @@ nowhere in the tree today, so #3 to #8 are all still open work.
   writes or edits tests, under the ADW Lite contract.
 - Each bats test carries a `# Principle:` line and tests behaviour, not wording.
   The ADW test writer drops any assertion that pins a message string.
-- The fork bumps no version, edits no `plugin/CHANGELOG.md`, and opens no pull
-  request against swt-labs, because ticket #1 puts upstreaming out of scope.
+- Follow the version rule above. The fork opens no pull request against
+  swt-labs because ticket #1 puts upstreaming out of scope.
 - Every report names its evidence level, L1 to L4 as `CLAUDE.md` defines them,
   and closes with a Not tested list.
 
