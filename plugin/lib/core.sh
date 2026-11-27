@@ -147,6 +147,16 @@ vbw_test_author() {
   jq -rs 'select(length == 1) | .[0] | objects | .test_author | '"$VBW_TEST_AUTHOR_FILTER" "$file" 2> /dev/null || :
 }
 
+# Because test_author is per clone, its model and effort live there too.
+vbw_tests_role() {
+  local file role
+  file=$(vbw_clone_settings_file) || return 1
+  role=$(jq -cs 'if length == 1 and (.[0] | type) == "object" then .[0] else {} end
+    | [(.tests_model | strings | select(. != "") | {model: .}), (.tests_effort | strings | select(IN("low", "medium", "high", "xhigh", "max")) | {effort: .})]
+    | add // {}' "$file" 2> /dev/null) || role='{}'
+  vbw_out '%s\n' "$role"
+}
+
 # vbw_cores_ok N: N is a whole number of at least 1: digits only, no leading
 # zero (it would read as octal), no sign, dot or trailing text.
 vbw_cores_ok() {
