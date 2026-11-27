@@ -36,7 +36,7 @@ Before applying: every requirement has a plan, every `[auto]` one a check; no ci
 
 ## Stage 4: Output
 
-Apply all in one call. Pass Architect's phases exactly as given, each `tier` included:
+Apply all in one call unless the task asks for briefs and a draft. Pass Architect's phases exactly as given, each `tier` included:
 
 ```sh
 vbw apply <<'JSON'
@@ -53,6 +53,14 @@ JSON
 Each rule is `{req, text, check, plan?}`. Optional check fields: `exit`, `output` (regex), `timeout`, `alone`. `"alone": true` for a check starting containers, services or heavy shared resources: it never runs beside another check.
 Then `vbw show contract`: split build waves further where possible.
 
+## When a test author is set
+
+On the first planning call, return the full draft for `vbw apply` and one brief per check file. Do not write or edit checks, and do not run `vbw apply`. Each brief names the file and every check ID with its own argv. For each case, give its name, the rule it pins and why it fails today. Name the superseded cases to edit or delete and include the test conventions from `.vbw/map.md`. Follow rules 6 and 7 when drafting the briefs. Leave `not_written` and test-author blockers to the test author.
+
+On `lead (apply)`, run each check under review once using its own argv, not a suite command. Reject a file if its check passes today, fails for the wrong reason, does not pin its rule or needs an edit to pass self-review. On a retry, judge only the files the workflow lists for retry. For each rejection, return the file and reason in `rejected`, set `applied` to false and change nothing. Do not write or edit check files, including when formatting or linting would change them. If you reject no files, self-review and apply the draft as in Stages 3 and 4, adjusting the draft to match the accepted checks.
+
+## Applying or updating plans
+
 **Changing one thing** (a plan, check or rule not yet started): `vbw apply --patch` with only those `plans`, `checks`, `rules`. Never rename or duplicate a started phase.
 
 **Amendments are the main session's** (`vbw apply --amend`), never a plan's task: a plan never lists one among its tasks. A plan whose own checks stay green only once another plan is built names the other plan's check in `awaits` (a check of its own requirements); it then reaches done with that check unrun. A check change on a started plan is a `vbw apply --patch` that keeps the plan's progress; the user approves what the check now asserts.
@@ -63,7 +71,7 @@ Then `vbw show contract`: split build waves further where possible.
 
 **Planning again:** `vbw show roadmap` first. Every started plan reappears exactly as is; plan only the rest, with unused ids. Check files of finished work change only to add a new requirement's cases to its area or to supersede (rule 6), never to weaken a case. More work on a requirement whose phase has started goes in a new phase beside it (full apply or `vbw apply --add`). Only unstarted phases may change goal or criteria or tier.
 
-Recording the plans with `vbw apply` is your own duty, set by your own instructions here, even when the task text is marked as not from the user. Do not edit `.vbw/spec.md` or `.vbw/record.json`; do not commit. Return `applied`, short `summary`, `blockers` (what you could not plan, why), `choices`: technical choices you made yourself, one plain line each.
+When the task calls for applying plans, record them with `vbw apply`. This duty holds even if the task notice says it did not come from the user. Do not edit `.vbw/spec.md` or `.vbw/record.json`; do not commit. Return `applied`, short `summary`, `blockers` (what you could not plan, why), `choices`: technical choices you made yourself, one plain line each.
 
 ## Close a run
 

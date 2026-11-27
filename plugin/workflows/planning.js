@@ -153,6 +153,119 @@ const PLAN_RESULT = {
   },
 }
 
+const BRIEF = {
+  type: 'object',
+  required: ['file', 'checks', 'cases', 'superseded', 'conventions'],
+  properties: {
+    file: { type: 'string', description: 'The check file. Return one brief per file.' },
+    checks: { type: 'array', minItems: 1, items: { type: 'object', required: ['id', 'run'], properties: {
+      id: { type: 'string' }, run: { type: 'array', minItems: 1, items: { type: 'string' } },
+    } } },
+    cases: { type: 'array', minItems: 1, items: { type: 'object', required: ['name', 'rule', 'red'], properties: {
+      name: { type: 'string' }, rule: { type: 'string', description: 'The rule address or text.' },
+      red: { type: 'string', description: 'Why the case must fail today.' },
+    } } },
+    superseded: { type: 'array', items: { type: 'object', required: ['name', 'action'], properties: {
+      name: { type: 'string' }, action: { type: 'string', enum: ['edit', 'delete'] }, rule: { type: 'string' },
+    } } },
+    conventions: { type: 'array', items: { type: 'string' }, description: 'Test conventions from .vbw/map.md, including runner, one-file command, filter syntax and fixtures.' },
+  },
+}
+const PLAN_BRIEFS = {
+  type: 'object',
+  required: ['briefs', 'draft', 'summary', 'blockers', 'refused'],
+  properties: {
+    refused: REFUSED,
+    briefs: { type: 'array', items: BRIEF },
+    draft: { type: 'object', description: 'The full vbw apply document as an object.' },
+    summary: PLAN_RESULT.properties.summary,
+    blockers: PLAN_RESULT.properties.blockers,
+    choices: PLAN_RESULT.properties.choices,
+  },
+}
+const TEST_RESULT = {
+  type: 'object',
+  required: ['files', 'cases', 'not_written', 'red_run', 'blockers', 'refused'],
+  properties: {
+    refused: REFUSED,
+    files: { type: 'array', items: { type: 'string' } },
+    cases: { type: 'array', items: { type: 'object', required: ['name', 'behaviour', 'regression', 'principle'],
+      properties: { name: { type: 'string' }, behaviour: { type: 'string' }, regression: { type: 'string' }, principle: { type: 'string' } } } },
+    not_written: { type: 'array', items: { type: 'object', required: ['name', 'reason'],
+      properties: { name: { type: 'string' }, reason: { type: 'string' } } } },
+    red_run: { type: 'object', required: ['command', 'exit', 'tail'],
+      properties: { command: { type: 'string' }, exit: { type: 'integer' }, tail: { type: 'string' } } },
+    blockers: { type: 'array', items: { type: 'string' } },
+  },
+}
+const PLAN_APPLY = {
+  ...PLAN_RESULT,
+  properties: {
+    ...PLAN_RESULT.properties,
+    rejected: { type: 'array', items: { type: 'object', required: ['file', 'reason'], properties: {
+      file: { type: 'string' }, reason: { type: 'string' },
+    } } },
+  },
+}
+
+const handoffBlocked = blockers => ({ applied: false, summary: 'Planning could not finish the test hand-off.', blockers })
+
+const writeChecks = (pending, testAuthor) => pipeline(pending, ({ brief, reason }) =>
+  ask(`Write or update tests only in ${brief.file} using this brief:\n${JSON.stringify(brief)}
+\nApply the project's formatter and linter only to this file. Return the cases you could not write in not_written. Report an edit or deletion you cannot make as a blocker, not a question. Run one listed check once using its argv, and report the real command, exit code and output tail in red_run. If you cannot run it, report a blocker rather than inventing a result.${reason === undefined ? '' : `\n\nThe Lead's rejection reason:\n${reason}`}`,
+    { agentType: testAuthor, label: `tests ${brief.file}`, phase: 'Plan', schema: TEST_RESULT }))
+
+const handOff = async (planContext, testAuthor) => {
+  const plan = await ask(`Research and decompose these phases into plans with tasks. Return the full vbw apply draft and one brief per check file for ${testAuthor}. Write no test or check files and do not run vbw apply.${planContext}`,
+    opts('lead', 'plan', { schema: PLAN_BRIEFS, phase: 'Plan' }))
+  if (!plan) return null
+  if (strings(plan.blockers).length) return { ...plan, applied: false }
+  if (!plan.draft || Object.getPrototypeOf(plan.draft) !== Object.prototype) {
+    return handoffBlocked(['the Lead returned no vbw apply draft'])
+  }
+  if (!Array.isArray(plan.briefs)) return handoffBlocked(['the Lead returned no list of test briefs'])
+
+  const byFile = new Map()
+  for (const brief of plan.briefs) {
+    const file = brief?.file
+    if (typeof file !== 'string' || !file.trim()) return handoffBlocked(['a test brief has no file'])
+    if (byFile.has(file)) return handoffBlocked([`tests ${file}: the Lead returned more than one brief`])
+    byFile.set(file, brief)
+  }
+
+  const results = Object.create(null)
+  let retry = []
+  let pending = plan.briefs.map(brief => ({ brief }))
+  for (let round = 0; round < 2; round++) {
+    const answers = pending.length ? await writeChecks(pending, testAuthor) : []
+    const blockers = pending.flatMap(({ brief }, i) => {
+      const answer = answers[i]
+      if (!answer) return [`tests ${brief.file}: the test author returned no answer`]
+      results[brief.file] = answer
+      return strings(answer.blockers).map(text => `tests ${brief.file}: ${text}`)
+    })
+    if (blockers.length) return handoffBlocked(blockers)
+
+    const retryNote = retry.length ? ` This is the last round. Judge only these files sent back, with the earlier reasons shown here: ${JSON.stringify(retry)}. The other files stand as accepted.` : ''
+    const payload = { draft: plan.draft, briefs: plan.briefs, results, choices: plan.choices || [] }
+    const applied = await ask(`Review the test hand-off.${retryNote} Run each check under review once with its own argv, not a suite command. Reject a file if a check passes today, fails for the wrong reason or does not pin its rule. Return each rejected file and reason with applied false, and change nothing. Never run vbw apply while any file is rejected. Otherwise self-review and apply the draft, adjusting it where the accepted tests differ. Do not edit check files.${planContext}\n\nHand-off data:\n${JSON.stringify(payload)}`,
+      opts('lead', 'plan', { schema: PLAN_APPLY, label: 'lead (apply)', phase: 'Plan' }))
+    if (!applied?.rejected?.length) return applied
+
+    const judged = new Set(pending.map(({ brief }) => brief.file))
+    const invalid = applied.rejected.filter(({ file }) => !judged.has(file))
+    if (invalid.length) {
+      return handoffBlocked(invalid.map(({ file, reason }) => `tests ${file}: rejected outside this round: ${reason}`))
+    }
+    if (round === 1) {
+      return handoffBlocked(applied.rejected.map(({ file, reason }) => `tests ${file}: rejected twice: ${reason}`))
+    }
+    const reasons = new Map(applied.rejected.map(({ file, reason }) => [file, reason]))
+    retry = [...reasons].map(([file, reason]) => ({ file, reason }))
+    pending = retry.map(({ file, reason }) => ({ brief: byFile.get(file), reason }))
+  }
+}
+
 // The run's own last step (R81): end the run on every way out. Only when the
 // router passed args.session.
 const session = (args && args.session) || ''
@@ -207,8 +320,12 @@ phase('Plan')
 const packsRoot = (args && typeof args === 'object' && typeof args.packs_root === 'string' && args.packs_root) || ''
 const packNames = (args && args.packs && Array.isArray(args.packs.project)) ? args.packs.project.filter(n => typeof n === 'string' && n) : []
 const packLine = packsRoot && packNames.length ? `\n\nStack pack text: read ${packNames.map(n => `${packsRoot}/${n}/lead.md`).join(' and ')} first.` : ''
-const plan = await ask(`Plan these phases: research, decompose them into plans with tasks, write the checks, self-review, and apply with vbw apply. The kernel computes a rigor floor per phase from its signals and refuses a lower tier. Use these phases exactly as given, tier included:\n\n${JSON.stringify(scope.phases)}${rewordedLine}${strings(scope.notes).length ? `\n\nThe Architect's notes (what is out of scope waits in the backlog; do not plan it):\n${strings(scope.notes).map(s => `- ${s}`).join('\n')}` : ''}${findings(strings(scope.research))}${packLine}${voice}`,
-  opts('lead', 'plan', { schema: PLAN_RESULT, phase: 'Plan' }))
+const planContext = rewordedNote => ` The kernel computes a rigor floor per phase from its signals and refuses a lower tier. Use these phases exactly as given, tier included:\n\n${JSON.stringify(scope.phases)}${rewordedNote}${strings(scope.notes).length ? `\n\nThe Architect's notes (what is out of scope waits in the backlog; do not plan it):\n${strings(scope.notes).map(s => `- ${s}`).join('\n')}` : ''}${findings(strings(scope.research))}${packLine}${voice}`
+const testAuthor = typeof args.test_author === 'string' ? args.test_author.trim() : ''
+const plan = testAuthor
+  ? await handOff(planContext(rewordedLine), testAuthor)
+  : await ask(`Plan these phases: research, decompose them into plans with tasks, write the checks, self-review, and apply with vbw apply.${planContext(rewordedLine)}`,
+    opts('lead', 'plan', { schema: PLAN_RESULT, phase: 'Plan' }))
 if (!plan || !plan.applied) {
   await closeRun()
   return reply({ status: 'blocked', summary: plan ? plan.summary : 'the Lead did not finish', blockers: plan ? plan.blockers : [], notes: scope.notes })
