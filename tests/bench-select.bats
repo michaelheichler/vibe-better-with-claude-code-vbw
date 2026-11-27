@@ -74,14 +74,14 @@ nothing_built() {
   done
 }
 
+# Principle: A test must verify what the code does for its client, never how it does it.
 @test "R152, R224: without a selector the bench is the full bench: every case it can be asked for runs, in the listed order, the no-project hand-back among them" {
   bench VBW_BENCH_ONLY='no such case'
   [ "$status" -eq 2 ]
   local listed
   listed=$(printf '%s\n' "$output" | sed -n -E 's/^  (.*):$/\1/p')
-  # Eight inputs on five projects, the tools guard in the main session, the cross-project guard, the loop case on two,
-  # and six status lines.
-  [ "$(printf '%s\n' "$listed" | wc -l | tr -d ' ')" -eq 50 ] || { echo "$listed"; false; }
+  [ "$(printf '%s\n' "$listed" | wc -l | tr -d ' ')" -eq 51 ] || { echo "$listed"; false; }
+  [ "$(printf '%s\n' "$listed" | sed -n 9p)" = 'guard (test author)' ] || { echo "$listed"; false; }
   printf '%s\n' "$listed" | grep -qxF 'status line (no project)' || { echo "the no-project hand-back is not a case:"; echo "$listed"; false; }
   bench
   [ "$status" -eq 0 ] || { echo "$output"; false; }
