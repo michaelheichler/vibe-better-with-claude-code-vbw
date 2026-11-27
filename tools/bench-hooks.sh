@@ -115,6 +115,7 @@ NOMINAL_WHEN="November 2026"
 case_labels() {
   local input n
   for input in $GUARD_INPUTS; do printf 'guard (%s)\n' "$input"; done
+  printf '%s\n' 'guard (test author)'
   for input in $GUARD_INPUTS; do printf 'guard (%s, large record)\n' "$input"; done
   printf '%s\n' 'guard (tools, main session)'
   printf '%s\n' 'guard (cross-project)'
@@ -668,6 +669,12 @@ guards() {
       jq -c --arg o "$work" --arg d "$dir" 'walk(if type == "string" and startswith($o) then $d + .[($o | length):] else . end)' \
         "$work/$input.json" > "$file"
     fi
+    if [ "$input$label" = 'test author' ]; then
+      if ! sh -c "$hook" < "$file" | jq -es '.[0].hookSpecificOutput | .permissionDecision == "deny" and (.permissionDecisionReason | contains("bench:writer"))' > /dev/null; then
+        printf 'guard (test author): expected a denial naming bench:writer\n' >&2
+        status=1
+      fi
+    fi
     beside "guard ($input$label)" "$file" "$baseline" "$hook"
     own=$(perl -e 'printf "%.1f", $ARGV[0] - $ARGV[1]' -- "$total" "$shell")
     if over "$own" "$budget"; then
@@ -850,6 +857,13 @@ loaded() {
 }
 
 guards "$work" ""
+if selected 'guard (test author)'; then
+  mkdir -p "$work/.git/vbw"
+  jq -nc '{test_author: "bench:writer"}' > "$work/.git/vbw/settings.json"
+  jq -nc --arg d "$work" '{tool_name: "Write", cwd: $d, session_id: "bench", agent_id: "x1", agent_type: "vbw:dev", tool_input: {file_path: "tests/pay.test.js"}}' > "$work/test.json"
+  guards "$work" " author" test
+  rm -f "$work/.git/vbw/settings.json"
+fi
 guards "$large" ", large record"
 # The main session's call of any tool, the path every chat tool call pays: the tools hook passes nothing on and reads no project file.
 if selected 'guard (tools, main session)'; then

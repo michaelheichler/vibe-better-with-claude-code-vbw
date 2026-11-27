@@ -22,7 +22,7 @@ def run:
       ( [ if $writes and $g.foreign != null and ($path | project_path(session_dir($g); $root) | foreign_denial($g.foreign; $holder)) then
           $path | project_path(session_dir($g); $root) | foreign_denial($g.foreign; $holder) | deny
         elif $writes and $g.lease != null then
-          $path | run_write_denial($g) | deny
+          $path | run_write_denial($g; test_author_setting($ARGS.named.settings // "")) | deny
         else empty end ] | .[0]
       ) as $own
       | if $own != null then $own

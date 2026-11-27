@@ -115,15 +115,21 @@ def covers($p): . as $e | $e == $p or $e == $p + "/" or (($e | endswith("/")) an
 # definition of what a planning run may write besides .vbw/ (R75).
 def test_path: test("(^|/)(tests?|spec|__tests__)/|(^|/)t/.*\\.t$") or (basename | test("[._](test|spec)\\.|^test_.*\\.py$"));
 
+def test_author_setting($settings):
+  (try ($settings | fromjson | objects | .test_author | strings
+    | select(test("\\A(?!vbw:)([A-Za-z0-9._-]+:)?[A-Za-z0-9._-]+\\z"))) catch null) // null;
+
 def protected_reason: "\(.) is a protected check file: a protected check file is never edited during a build\nNext: leave \(.) as it is; the main session changes the check with vbw apply --patch, then the user approves it";
 
 # Why a subagent may not write PATH (project-relative) under LEASE, or empty.
-def lease_write_denial($lease; $record):
+def lease_write_denial($lease; $record; $agent; $author):
   if . == null then empty
   elif glance_path then glance_reason
   elif $lease.files == [] then
     "\(.) cannot be written during a \($lease.kind) run: its agents only read\nNext: leave \(.) as it is; report the change you need in your result for the session that started the run"
   elif scratch_path then empty
+  elif $author != null and $agent != $author and (($agent // "") | startswith("vbw:")) and test_path then
+    "\(.) is a test file. This clone's test author (\($author)) writes it.\nNext: leave \(.) unchanged and report the test you need so the workflow can hand it to \($author)"
   elif $lease.kind == "plan" and test_path then empty
   # lease.editable of a build run: strengthen_files (lib/record.sh), written by vbw mutate at a survivor
   elif $lease.kind == "build" and (. as $p | any($lease.editable[]?; . == $p)) then empty
@@ -178,9 +184,9 @@ def unresolved_path: test("^~|[$`]");
 # in (R254): request_target below asks for that, and read.sh falls back to R177's refusal
 # (outside_denial) when no project holds the path; only a path a request cannot carry (a
 # tab or newline in it) is refused here.
-def run_write_denial($g):
+def run_write_denial($g; $author):
   . as $o | project_path(session_dir($g); $root) as $p
-  | if $p == null then (if ($o | test("^/dev/(null|stdout|stderr|tty)$")) or ($o | test("[\t\n]") | not) then empty else $o | outside_denial($g.lease) end) else $p | lease_write_denial($g.lease; $g.record) end;
+  | if $p == null then (if ($o | test("^/dev/(null|stdout|stderr|tty)$")) or ($o | test("[\t\n]") | not) then empty else $o | outside_denial($g.lease) end) else $p | lease_write_denial($g.lease; $g.record; $g.hook.agent_type; $author) end;
 
 # The same for a path in shell text (a redirect target, a git checkout path, a
 # program's file): the shell would expand ~, $VAR, $(...) and backticks and the
@@ -199,8 +205,8 @@ def shell_write_denial($g):
   elif test("[*?\\[]") and (($g.lease.kind // "") | test("^(build|fix)$")) then
     ((project_path(session_dir($g); $root) // "") as $p | $p | protected_glob($g.record) | select(. != [])
      | "\($p) matches a protected check file (\(join(", "))): the contract is fixed while building\nNext: leave the protected check files as they are; name only the files you write")
-    // run_write_denial($g)
-  else run_write_denial($g) end;
+    // run_write_denial($g; null)
+  else run_write_denial($g; null) end;
 
 # The name vbw run start stored for FOREIGN's run: the glance's holder when it is
 # that run's, else null.

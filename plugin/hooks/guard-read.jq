@@ -87,6 +87,6 @@ guard_context(true) as $g
     | first(
         $ARGS.positional[] as $t
         | ( (select($g.foreign != null) | $t | project_path(session_dir($g); $root) | foreign_denial($g.foreign; $holder)),
-            (select($g.lease != null) | $t | if $shell then shell_write_denial($g) else run_write_denial($g) end) )
+            (select($g.lease != null) | $t | if $shell then shell_write_denial($g) else run_write_denial($g; null) end) )
         | deny)
   end
