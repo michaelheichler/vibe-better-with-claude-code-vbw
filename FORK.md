@@ -1,0 +1,292 @@
+# VBW fork notes
+
+This repository is a fork of `swt-labs/vibe-better-with-claude-code-vbw`. It
+will carry one feature on top of upstream `main`, the hand-off of test writing to
+a configured test author. No feature commit exists yet. The parent ticket is #1
+and the work is the eight tickets #2 to #9. Each issue title starts with a number
+one lower than the issue number, so this file always uses the issue number.
+
+Fork `main` started at commit `3343ed49`, the merge of the 2.1.32 release pull
+request. `git ls-remote` showed the fork's `main` and swt-labs `main` at that same
+commit. Every upstream release reaches the fork by merge, never by rebase and
+never by force push.
+
+`CLAUDE.md` describes the upstream repository, with one `origin` remote, a
+permanent `dev` branch and a `main` that takes pull requests only. For this fork
+the rules in this file replace the Git Workflow section where the two disagree.
+
+## Remotes
+
+| Remote | URL | Role |
+| --- | --- | --- |
+| `origin` | `https://github.com/swt-labs/vibe-better-with-claude-code-vbw` | Fetch only, by rule |
+| `fork` | `https://github.com/michaelheichler/vibe-better-with-claude-code-vbw` | Every work branch and pull request |
+
+`git remote -v` shows the swt-labs URL for the push side of `origin` too, so a
+bare `git push` aimed at `origin` reaches swt-labs. Nobody pushes there. All work
+that leaves this clone goes to `fork`.
+
+This clone has two GitHub remotes and no default repository for `gh`
+(`gh repo set-default --view` reports none), so every `gh` command below names
+`--repo`.
+
+## Sync procedure
+
+Run these steps when swt-labs releases a new version. The example uses 2.1.33.
+
+1. Fetch both remotes with pruning.
+
+   ```sh
+   git fetch origin --prune
+   git fetch fork --prune
+   ```
+
+2. Branch from the fork's `main`, named after the upstream version.
+
+   ```sh
+   git switch -c sync/2.1.33 fork/main
+   ```
+
+3. Merge upstream. Always keep the merge commit and never rebase.
+
+   ```sh
+   git merge --no-ff origin/main
+   ```
+
+4. On a conflict, take upstream's version of the file, then re-apply the fork's
+   edit by hand. Stage the file and continue the merge.
+
+   ```sh
+   git checkout --theirs <file>
+   # re-apply the fork edit in <file>
+   git add <file>
+   git merge --continue
+   ```
+
+5. List what came in, then run the test files of the changed areas with `/bin/bash`
+   first on the path. Never rely on the host shell alone, because the kernel's
+   floor is macOS bash 3.2.
+
+   ```sh
+   git diff --stat fork/main HEAD
+   PATH="/bin:$PATH" bats tests/<changed-area>.bats
+   ```
+
+6. Push the branch to the fork.
+
+   ```sh
+   git push -u fork sync/2.1.33
+   ```
+
+7. Open a pull request against the fork's `main`.
+
+   ```sh
+   gh pr create --repo michaelheichler/vibe-better-with-claude-code-vbw --base main --head michaelheichler:sync/2.1.33
+   ```
+
+8. Merge only when CI is green, and merge as a merge commit. Never squash and
+   never rebase.
+
+   ```sh
+   gh pr merge sync/2.1.33 --repo michaelheichler/vibe-better-with-claude-code-vbw --merge
+   ```
+
+9. Fetch the fork, update local `main`, then delete the branch locally and on the
+   fork.
+
+   ```sh
+   git fetch fork --prune
+   git switch main && git merge --ff-only fork/main
+   git branch -d sync/2.1.33
+   git push fork --delete sync/2.1.33
+   ```
+
+If a conflict lands in a file the fork never edits, take upstream's copy without
+re-applying anything and run `bash tools/bump-version.sh --verify`. That check
+passes today and reports 2.1.32 in all five version files.
+
+## What CI runs
+
+`.github/workflows/ci.yml` runs on every pull request and on every push to
+`main`.
+
+- The `test` job runs three systems times four shards, twelve cells, with
+  `fail-fast` off. The systems are `macos-latest` with `/bin/bash` 3.2,
+  `ubuntu-latest` with bash 5, and `ubuntu-26.04` with bash 5.
+- Each cell works in a checkout path containing a space and keeps the full history
+  (`fetch-depth 0`) so CI can compare against the previous tip.
+- Shard 1 lints and runs the benchmarks as part of `bash tools/test.sh --shard`.
+- The `validate` job on `ubuntu-latest` installs `@anthropic-ai/claude-code`
+  and runs `claude plugin validate ./plugin`, `claude plugin validate .`, and
+  `node --check` over `plugin/workflows/*.js`.
+
+`tools/ci-scope.sh` decides the scope from a base and a head commit. On a pull
+request the base is the merge base and the head is the pull request head. It
+prints `scope=full|some|none`, the test files to run, and a reason.
+
+- A top-level `tests/<name>.bats` file (name of letters, digits, dot, dash and
+  underscore) is a test file. The scope is `some` only when every changed path is
+  one of these. The script drops a deleted test file from the list.
+- `.vbw/record.json`, `.vbw/spec.md` and a saved results folder that the record
+  names at both commits need no test. If only these change, the scope is `none`.
+- Any other path, an unknown base, or a rewritten history means the full suite.
+  A sync pull request therefore runs the full suite.
+- On `some`, only shard 1 runs the changed test files and the other cells skip
+  the suite step. On `none`, every cell skips it.
+
+The fork's `main` has no branch protection. The branch protection API returns
+404 for it, and the fork has no rulesets. The pull request plus green CI are
+therefore the fork's rule rather than an enforced setting. A person has to follow
+the merge step by hand.
+
+## Expected conflict hot spots
+
+This list is a forecast from the tickets. No sync produced a conflict yet, so
+treat every entry as a place to look, not as a record.
+
+These files carry the feature's changes and conflict first when upstream edits
+the same lines.
+
+The workflows and agents.
+
+- `plugin/workflows/planning.js` for the planning hand-off.
+- `plugin/workflows/fixing.js` for the fix-round hand-off.
+- `plugin/workflows/building.js` for the mutation-survivor hand-off.
+- `plugin/workflows/investigating.js` for the debugging hand-off.
+- `plugin/agents/lead.md`, `plugin/agents/dev.md`, and
+  `plugin/agents/debugger.md` for their test-author sections.
+
+The kernel, hooks and router.
+
+- `plugin/hooks/guard-file.jq` and `plugin/hooks/common.jq` for the file guard,
+  with `plugin/hooks/guard-tools.jq` and `plugin/hooks/hooks.json` as possible
+  neighbours.
+- `plugin/lib/cmd-config.sh`, `plugin/lib/cmd-next.sh`, `plugin/lib/next.jq`,
+  and `plugin/lib/core.sh` for the setting and its plumbing.
+- `plugin/skills/config/SKILL.md`, because `check_jobs` appears there and the new
+  setting follows the same pattern.
+- `plugin/skills/vibe/SKILL.md` for the router that passes `test_author`.
+
+The docs.
+
+- `docs/workflows.md` and `docs/guards.md` for the user documentation.
+
+The fork should stay out of `plugin/workflows/mapping.js`,
+`researching.js`, `tooling.js`, `recommending.js`, and `verifying.js`. No ticket
+touches them, so a conflict there means the change set drifted.
+
+## Files the fork never edits
+
+`bash tools/bump-version.sh --files` lists five files, and the fork treats all of
+them as upstream's.
+
+- `VERSION`
+- `plugin/VERSION`
+- `plugin/.claude-plugin/plugin.json`
+- `.claude-plugin/marketplace.json`
+- `marketplace.json`
+
+`plugin/CHANGELOG.md` joins them. The maintainer bumps the version and writes the
+changelog, and the fork's version must match upstream's so an installed copy
+reports the truth. On a conflict take upstream's version wholesale, then run
+`bash tools/bump-version.sh --verify`.
+
+## Installing VBW from the fork
+
+Both marketplaces declare the name `vbw-marketplace`, in
+`.claude-plugin/marketplace.json` and in `marketplace.json`. Claude Code commands
+address a marketplace by name (`marketplace remove <name>`, `plugin@marketplace`),
+so ticket #2 requires the swt-labs marketplace to go before the fork's one
+arrives.
+
+Run these steps one at a time.
+
+1. `/plugin uninstall vbw`
+2. `/plugin marketplace remove vbw-marketplace`
+3. `/plugin marketplace add michaelheichler/vibe-better-with-claude-code-vbw`
+4. `/plugin install vbw@vbw-marketplace`
+5. `/reload-plugins`
+
+The command line forms below come from the `--help` output of each subcommand.
+
+```sh
+claude plugin uninstall vbw
+claude plugin marketplace remove vbw-marketplace
+claude plugin marketplace add michaelheichler/vibe-better-with-claude-code-vbw
+claude plugin install vbw@vbw-marketplace
+```
+
+`claude plugin marketplace add` takes a URL, a path, or a GitHub repo.
+`claude plugin install` takes `plugin@marketplace` and also a
+`--marketplace <source>` flag that adds the source first when it is not present.
+`plugin uninstall` and `plugin install` default to the `user` scope, so add
+`--scope` when VBW sits at project or local scope.
+
+Nobody ran the slash forms or this order yet. Treat the whole section as a plan
+until someone does.
+
+`/vbw:update` names the marketplace rather than a repository. The skill runs
+`claude plugin marketplace update vbw-marketplace` and
+`claude plugin update vbw@vbw-marketplace`, so after the swap it should follow
+the fork. Nobody ran that yet.
+
+`/vbw:report` files on swt-labs, both in its draft text and in its
+`gh issue create -R swt-labs/...` call. A fork bug therefore goes to the fork by
+hand.
+
+```sh
+gh issue create -R michaelheichler/vibe-better-with-claude-code-vbw
+```
+
+## Change set and what to re-check
+
+Each row is one ticket of #1. The last column is what to look at after a sync, so
+a release that spilled into the feature's files shows up here.
+
+| Ticket | Title | Re-check after a sync |
+| --- | --- | --- |
+| #2 | Fork layout and sync procedure | This file matches the remotes, the CI matrix and the missing branch protection. `git remote -v` still shows `origin` at swt-labs and `fork` at michaelheichler. |
+| #3 | The test_author setting, end to end | `vbw config` lists `test_author` and it is unset by default. Set, refusal of a malformed agent type, and `default` all behave. `vbw next --json` carries `test_author` as null when unset. The router passes it into every workflow's args. The docs name it. |
+| #4 | Planning hand-off to the test author | With the setting unset the call sequence is unchanged. With it set the calls are lead, then one `tests <file>` per brief with the configured agent type, then `lead (apply)`. Each brief carries file, check id, run argv, cases with rule and expected red reason, superseded cases, and the project's test conventions. Two rejections of a file end in a blocker naming it, and the workflow applies nothing. `plugin/agents/lead.md` has the section. |
+| #5 | Fix-round hand-off to the test author | Unset stays as today. Per group holding a QA-finding fix, a test author call runs before the Dev call with the finding and its check file. The Dev prompt says the regression case exists. Groups without a QA finding run as today. `plugin/agents/dev.md` has the section. |
+| #6 | Mutation-survivor hand-off to the test author | Unset stays as today. A Dev result with survivors leads to one test author call per survivor's check file, then a Dev step re-runs the same break. A result without survivors adds no calls. The two-attempt block stays. `plugin/agents/dev.md` says to report survivors. |
+| #7 | Debugging hand-off to the test author | Unset stays as today. With the setting, the calls run diagnose, then the test author with the diagnosis, then the Debugger fix with the test's file and run command. A test author blocker stops before the fix, and the workflow returns it. `plugin/agents/debugger.md` has the section. |
+| #8 | File guard for the test-author hand-off | Unset answers as today. With the setting, the guard refuses a Write or Edit of a test path by `vbw:lead`, `vbw:dev`, or `vbw:debugger` with a `Next` line. The configured author may write a test path under a plan lease, and the guard refuses it outside the editable files under build and fix leases. A hook seam test pins the answer and the hot-path budget holds. `docs/guards.md` describes it. |
+| #9 | Fork release and live-probe handover | No code lands under this ticket. It closes when a pull request against the fork's `main` has green CI, the fork installs from its own marketplace, and the handover names the evidence level and a Not tested list. |
+
+Tickets #3 to #8 also carry seam tests that fail before the code. Ticket #3 uses
+the kernel command seam. Tickets #4 to #7 use the workflow seam. Ticket #8 uses the
+hook seam.
+
+After a fetch of both remotes, `git log --oneline --no-merges origin/main..fork/main`
+prints nothing today, because the fork's `main` is still at `3343ed49`. Once the tickets land it should
+list one commit per ticket #2 to #8, and #9 should add none. `test_author` appears
+nowhere in the tree today, so #3 to #8 are all still open work.
+
+## Rules for fork commits
+
+- One atomic commit per ticket, with explicit paths and a message of the form
+  `{type}({scope}): {description}`.
+- Write the test first and watch it fail first. Only `adw-light:adw-test-writer`
+  writes or edits tests, under the ADW Lite contract.
+- Each bats test carries a `# Principle:` line and tests behaviour, not wording.
+  The ADW test writer drops any assertion that pins a message string.
+- The fork bumps no version, edits no `plugin/CHANGELOG.md`, and opens no pull
+  request against swt-labs, because ticket #1 puts upstreaming out of scope.
+- Every report names its evidence level, L1 to L4 as `CLAUDE.md` defines them,
+  and closes with a Not tested list.
+
+## Not verified
+
+- The slash command forms and their order in the install section. Nobody ran them.
+- What Claude Code does when two marketplaces share the name `vbw-marketplace`.
+- Whether `/vbw:update` follows the fork after the swap.
+- Whether `claude plugin marketplace add` accepts the bare `owner/repo` form. Its
+  help says a URL, a path, or a GitHub repo. The help of
+  `claude plugin install --marketplace` lists `owner/repo`, and nobody ran either.
+- Any CI run on the fork. The fork has Actions on, yet it has no workflow run and
+  no pull request, so nobody saw the green gate. The `ubuntu-26.04` runner label
+  comes from `ci.yml`. Nobody checked it against GitHub's runner list.
+- Any sync conflict. The hot spot list is a forecast.
+- A `git push` through the `fork` remote. The `gh` account holds ADMIN permission
+  on the fork, but nobody pushed from this clone yet.
