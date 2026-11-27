@@ -104,6 +104,11 @@ store_raw_settings() {
   refuses_test_author_and_keeps_the_stored_one '$(id)'
 }
 
+# Principle: Use a parameterized test for several inputs.
+@test "test_author refuses an agent in the vbw namespace and keeps the stored value" {
+  refuses_test_author_and_keeps_the_stored_one vbw:lead
+}
+
 # Principle: Act, then check the state of the system under test or its collaborators through the public API.
 @test "test_author default removes the key and keeps check_jobs" {
   "$VBW" config set check_jobs 2 > /dev/null
