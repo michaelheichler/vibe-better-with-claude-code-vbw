@@ -95725,9 +95725,20 @@
     "autonomy_cap": 25,
     "models": {
       "architect": "opus",
-      "lead": "opus"
+      "lead": "fable",
+      "dev": "opus",
+      "debugger": "sol-5.6",
+      "qa": "sol-5.6",
+      "scout": "deepseek-v4-flash",
+      "docs": "deepseek-v4-flash"
     },
-    "rigor": "auto"
+    "rigor": "auto",
+    "efforts": {
+      "lead": "medium",
+      "qa": "high",
+      "scout": "high",
+      "docs": "high"
+    }
   },
   "evidence": {
     "at": "2026-11-14T14:04:57Z",
