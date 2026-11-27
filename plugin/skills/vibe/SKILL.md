@@ -61,8 +61,7 @@ When `rename_hint` in `vbw next --json` is a sentence, say it once, as given. Ne
 
 `plan`, `build`, `fix` need the **Workflow** tool (the `workflows` line above turned it on). None: say why, stop.
 Pass `session` (`${CLAUDE_SESSION_ID}`) and `models` (from `vbw config models`) in every workflow's args. The session ID lets the workflow confirm and end its own run.
-Also pass these top-level fields from the next JSON in every workflow's args.
-Use `rigor`, `effort`, `profile`, `test_author` and `root`. Include `packs` and `packs_root` when a stack pack matches.
+Pass the top-level `rigor`, `effort`, `profile`, `test_author` and `root` fields from the next JSON in every workflow's args. Include `packs` and `packs_root` when a stack pack matches.
 Agents in a session started in a subfolder work in `root`, the project folder.
 
 Before `spec` or a workflow `plan`: code and no `.vbw/map.md` → map first:
