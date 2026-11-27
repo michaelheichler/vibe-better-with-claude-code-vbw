@@ -247,6 +247,7 @@ blocks() {
   next_step "guard: $1" "$why"
 }
 
+# Principle: A test must verify what the code does for its client, never how it does it.
 @test "R162 R219: every block of the file guard and the Bash guard ends with its next step" {
   printf 'SECRET=1\n' > .env
   blocks "a secret file (file tool)" Read "$(fin Read .env)"
@@ -272,6 +273,8 @@ blocks() {
   VBW_SESSION_ID=s1 "$VBW" run start plan > /dev/null
   blocks "a product file while planning (file tool)" Write "$(fin Write src/c.txt vbw:lead)"
   blocks "a product file while planning (Bash)" Bash "$(bin 'printf x > src/c.txt' vbw:lead)"
+  "$VBW" config set test_author adw-light:adw-test-writer > /dev/null
+  blocks "a test file by a VBW agent while a test author is set (file tool)" Write "$(fin Write tests/x.test.js vbw:lead)"
   VBW_SESSION_ID=s1 "$VBW" run end > /dev/null
   VBW_SESSION_ID=s1 "$VBW" run start qa > /dev/null
   blocks "a write during a run whose agents only read (file tool)" Write "$(fin Write src/c.txt vbw:qa)"

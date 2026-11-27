@@ -104,6 +104,7 @@ code_grep() {
   done < <(jq -r '.hooks[][].hooks[].command' "$hooks")
 }
 
+# Principle: The test fails when a real bug enters the code it exercises.
 @test "per-tool-call hooks run jq directly and never exit non-zero (K20)" {
   local hooks="$PLUGIN_ROOT/hooks/hooks.json" cmd rest
   # Before jq a command may hold only shell builtins: NAME=value assignments and
@@ -121,12 +122,15 @@ code_grep() {
   # case, read from the .git file and parameter expansion only.
   local walk=' while [ "$p" != / ] && [ -n "$p" ] && [ ! -e "$p/.git" ]; do case "$p" in */*) p="${p%/*}"; p="${p:-/}" ;; *) p=/ ;; esac; done;'
   local up=' while [ "$u" != / ] && [ -f "$u/.git" ] && [ ! -f "$u/.vbw/record.json" ]; do l=; read -r l < "$u/.git" || :; case "$l" in */modules/*) ;; *) break ;; esac; case "${l##*/worktrees/}" in "$l" | */*) ;; *) break ;; esac; case "$u" in */*) u="${u%/*}"; u="${u:-/}" ;; *) u=/ ;; esac; while [ "$u" != / ] && [ ! -e "$u/.git" ]; do case "$u" in */*) u="${u%/*}"; u="${u:-/}" ;; *) u=/ ;; esac; done; done;'
+  # The clone settings path (#8), read from the .git file and a linked worktree's commondir.
+  local common=' t="$p/.git"; c=; [ -f "$t" ] && { l=; read -r l < "$t" || :; case "$l" in gitdir:*) t="${l#gitdir:}"; t="${t# }"; case "$t" in /*) ;; *) t="$p/$t" ;; esac; [ -f "$t/commondir" ] && { read -r c < "$t/commondir" || :; }; case "$c" in "") ;; /*) t="$c" ;; *) t="$t/$c" ;; esac ;; esac; }; a="$t/vbw/settings.json"; [ -f "$a" ] && [ -r "$a" ] || a=/dev/null;'
   [ -f "$hooks" ] || return 0
   while IFS= read -r cmd; do
     rest=$cmd
-    while [[ "$rest" =~ $assign || "$rest" =~ $test_ || "$rest" =~ $limit || "$rest" == "$walk"* || "$rest" == "$up"* ]]; do
+    while [[ "$rest" =~ $assign || "$rest" =~ $test_ || "$rest" =~ $limit || "$rest" == "$walk"* || "$rest" == "$up"* || "$rest" == "$common"* ]]; do
       if [[ "$rest" == "$walk"* ]]; then rest=${rest#"$walk"}
       elif [[ "$rest" == "$up"* ]]; then rest=${rest#"$up"}
+      elif [[ "$rest" == "$common"* ]]; then rest=${rest#"$common"}
       else rest=${rest#"${BASH_REMATCH[0]}"}; fi
     done
     rest=${rest#"${rest%%[![:space:]]*}"}
