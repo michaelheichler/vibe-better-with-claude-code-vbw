@@ -65,7 +65,7 @@ set_args() { jq -nc --arg t "$TA" --argjson x "$1" '{test_author: $t} + $x'; }
 }
 
 # Principle: Reserve this style for calls that cross the application boundary.
-@test "set: the test author call carries no model and no effort, and the rerun keeps both" {
+@test "set: with no tests model or effort, the test author call carries no model and no effort, and the rerun keeps both" {
   run build "$(set_args '{"models":{"dev":"sonnet"},"effort":{"dev":{"build":"high"}}}')" \
     "$(jq -nc --argjson d "$(dev_says "$S1" first)" --argjson t "$TAOK" --argjson e "$(dev_says '[]' second)" \
     '{"dev P1.1": $d, "tests P1.1 tests/c1.sh": $t, "dev (rerun 1) P1.1": $e}')"
@@ -76,6 +76,18 @@ set_args() { jq -nc --arg t "$TA" --argjson x "$1" '{test_author: $t} + $x'; }
       | (keys == ["agentType", "label", "phase", "schema"])
       and ((.schema.required | sort) == (["files", "cases", "not_written", "red_run", "blockers", "refused"] | sort)))
     and ([.calls[] | select(.opts.label == "dev (rerun 1) P1.1")][0].opts | .model == "sonnet" and .effort == "high")' || { echo "$output"; false; }
+}
+
+# Principle: Check the call count and the arguments of each mocked call.
+@test "set: a set tests model and effort reach the test author call, and every other call stays as without them" {
+  local r unset_out
+  r=$(jq -nc --argjson d "$(dev_says "$S1" first)" --argjson t "$TAOK" --argjson e "$(dev_says '[]' second)" \
+    '{"dev P1.1": $d, "tests P1.1 tests/c1.sh": $t, "dev (rerun 1) P1.1": $e}')
+  unset_out=$(build "$(set_args '{"models":{"dev":"sonnet"},"effort":{"dev":{"build":"high"}}}')" "$r")
+  run build "$(set_args '{"models":{"dev":"sonnet","tests":"opus"},"effort":{"dev":{"build":"high"},"tests":{"write":"max"}}}')" "$r"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  printf '%s' "$output" | jq -e '[.calls[] | select(.opts.label == "tests P1.1 tests/c1.sh") | .opts | [.model, .effort]] == [["opus", "max"]]' || { echo "$output"; false; }
+  printf '%s' "$output" | jq -e --argjson u "$unset_out" '(.calls[] | select(.opts.label == "tests P1.1 tests/c1.sh") | .opts) |= del(.model, .effort) | .calls == $u.calls' || { echo "$output"; false; }
 }
 
 # Principle: The test fails when a real bug enters the code it exercises.

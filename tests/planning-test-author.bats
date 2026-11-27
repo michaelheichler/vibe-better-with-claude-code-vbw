@@ -99,11 +99,19 @@ malformed_first_answer_blocks() {
 }
 
 # Principle: Check the call count and the arguments of each mocked call.
-@test "each test author call runs the configured agent type in the Plan phase, with the result schema and no model or effort" {
+@test "with no tests model or effort, each test author call runs the configured agent type in the Plan phase, with the result schema and no model or effort" {
   standard
   printf '%s' "$output" | jq -e --arg t "$AUTHOR" '[.calls[] | select(.opts.label | startswith("tests ")) | .opts
     | .agentType == $t and .phase == "Plan" and (.schema.required | sort) == ["blockers", "cases", "files", "not_written", "red_run", "refused"]
       and (has("model") | not) and (has("effort") | not)] == [true, true]' > /dev/null || { echo "$output"; false; }
+}
+
+# Principle: Check the call count and the arguments of each mocked call.
+@test "a set tests model and effort reach each test author call, and every other call stays as without them" {
+  run node "$RUN" "$WF/planning.js" "$(args "$(jq -nc --arg t "$AUTHOR" --argjson e "$TABLE" '{test_author: $t, models: {lead: "opus", architect: "opus", tests: "sonnet"}, effort: ($e + {tests: {write: "low"}})}')")" "$(responses '{}')"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  holds '[.calls[] | select(.opts.label | startswith("tests ")) | .opts | [.model, .effort]] == [["sonnet", "low"], ["sonnet", "low"]]'
+  printf '%s' "$output" | jq -e --slurpfile s "$BATS_FILE_TMPDIR/standard.json" '(.calls[] | select(.opts.label | startswith("tests ")) | .opts) |= del(.model, .effort) | .calls == $s[0].calls' > /dev/null || { echo "$output"; false; }
 }
 
 # Principle: Check the call count and the arguments of each mocked call.
