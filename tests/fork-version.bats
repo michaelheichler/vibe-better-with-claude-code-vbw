@@ -9,6 +9,10 @@ setup_file() {
   cp "$REPO_ROOT/plugin/.claude-plugin/plugin.json" "$BATS_FILE_TMPDIR/templates/plugin.json"
   cp "$REPO_ROOT/.claude-plugin/marketplace.json" "$BATS_FILE_TMPDIR/templates/claude-marketplace.json"
   cp "$REPO_ROOT/marketplace.json" "$BATS_FILE_TMPDIR/templates/marketplace.json"
+  export FAILING_MV="$BATS_FILE_TMPDIR/failing-mv"
+  mkdir -p "$FAILING_MV"
+  printf '%s\n' '#!/bin/bash' 'for last; do :; done' 'case "$last" in */.claude-plugin/marketplace.json) exit 1 ;; esac' 'exec /bin/mv "$@"' > "$FAILING_MV/mv"
+  chmod +x "$FAILING_MV/mv"
 }
 
 setup() {
@@ -145,4 +149,14 @@ refused_with_argument() {
   [ "$status" -eq 0 ] || { echo "exit $status: $output"; false; }
   [ -n "$output" ] || { echo "no usage printed"; false; }
   [ "$before" = "$(snapshot)" ] || { echo "a version file changed"; false; }
+}
+
+# Principle: The test fails when a real bug enters the code it exercises.
+@test "fork: --next that fails on a later file write leaves all 5 version files unchanged" {
+  seed 2.1.32-fork.1
+  local before
+  before=$(snapshot)
+  run env PATH="$FAILING_MV:$PATH" bash "$COPY/tools/fork-version.sh" --next
+  [ "$status" -ne 0 ] || { echo "accepted a failed write: $output"; false; }
+  [ "$before" = "$(snapshot)" ] || { echo "got: $(versions)"; false; }
 }
