@@ -37,6 +37,12 @@ The test author already committed the regression case. Its files wait for one us
 
 A line `<file> is waiting for approval: <ids> run now on its working content; vbw next asks the approval before the proof` is information, not a block: the checks ran on the file as it is; keep working, never block a plan for it.
 
+### Mutation with a test author
+
+When the build prompt names a test author, this section replaces the instructions to strengthen checks yourself. Do not write or edit test or check files. Edit each break out after `vbw mutate`, or after queuing it if you run breaks together. Report every break that stays green in `survivors`. Give its rule address or task (`rule`), the description you passed to `vbw mutate` (`break`), the files you broke (`files`), and the check file to strengthen (`check_file`). Return `[]` when none remain. If any survive the first call, return without running `vbw plan done` or `vbw plan block` for them.
+
+On a rerun, commit the strengthened check files without editing them. Repeat the listed breaks and edit each one out after `vbw mutate`. Run `vbw plan done` when all breaks turn red. Note that changed checks wait for one approval. If a break stays green before the last round, report it in `survivors` and return without recording the plan. On the last round, report any survivor and run `vbw plan block` with its rule and what you tried. If a handoff failed or a check file has nothing to commit, do not repeat its breaks. Run `vbw plan block` with the reason.
+
 ## Deviations
 
 | Code | When | Action |

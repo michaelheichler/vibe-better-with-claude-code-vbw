@@ -48,6 +48,8 @@ const effortOf = (role, step) => {
   const e = table[role] && typeof table[role] === 'object' ? table[role][step] : null
   return e ? { effort: e } : {}
 }
+const testAuthor = typeof args?.test_author === 'string' ? args.test_author.trim() : ''
+const MUTATION_ROUNDS = 2
 if (plans.length === 0) return reply({ results: [], error: 'no plans given: pass args.plans from vbw next --json' })
 
 const CLOSE_RESULT = {
@@ -70,6 +72,42 @@ const BUILD_RESULT = {
     status: { type: 'string', enum: ['done', 'blocked'] },
     summary: { type: 'string' },
     notes: { type: 'array', items: { type: 'string' } },
+  },
+}
+
+const SURVIVORS = {
+  type: 'array',
+  description: 'One entry per mutation break that stayed green. Return [] when none.',
+  items: {
+    type: 'object',
+    required: ['rule', 'break', 'files', 'check_file'],
+    properties: {
+      rule: { type: 'string', description: 'The rule address or taskK the break targeted' },
+      break: { type: 'string', description: 'The break description passed to vbw mutate' },
+      files: { type: 'array', items: { type: 'string' }, description: 'The files that held the break' },
+      check_file: { type: 'string', description: 'The check file to strengthen' },
+    },
+  },
+}
+const BUILD_SURVIVORS = {
+  type: 'object',
+  required: [...BUILD_RESULT.required, 'survivors'],
+  properties: { ...BUILD_RESULT.properties, survivors: SURVIVORS },
+}
+
+const TEST_RESULT = {
+  type: 'object',
+  required: ['files', 'cases', 'not_written', 'red_run', 'blockers', 'refused'],
+  properties: {
+    refused: REFUSED,
+    files: { type: 'array', items: { type: 'string' } },
+    cases: { type: 'array', items: { type: 'object', required: ['name', 'behaviour', 'regression', 'principle'],
+      properties: { name: { type: 'string' }, behaviour: { type: 'string' }, regression: { type: 'string' }, principle: { type: 'string' } } } },
+    not_written: { type: 'array', items: { type: 'object', required: ['name', 'reason'],
+      properties: { name: { type: 'string' }, reason: { type: 'string' } } } },
+    red_run: { type: 'object', required: ['command', 'exit', 'tail'],
+      properties: { command: { type: 'string' }, exit: { type: 'integer' }, tail: { type: 'string' } } },
+    blockers: { type: 'array', items: { type: 'string' } },
   },
 }
 
@@ -120,16 +158,97 @@ const packNote = id => {
   return packsRoot && names.length ? `\n\nThis plan's stack pack text: read ${names.map(n => `${packsRoot}/${n}/dev.md`).join(' and ')} first.` : ''
 }
 
+const survivorsOf = result => Array.isArray(result?.survivors) ? result.survivors : []
+const describeBreak = entry => `${entry.rule}: ${entry.break} (files: ${entry.files.join(', ')})`
+
+const strengthen = async (id, file, breaks) => {
+  const result = await ask(`Strengthen only the check file ${file} for VBW plan ${id}. Read vbw show plan ${id} for rule text and check IDs. Follow the test conventions in .vbw/map.md if present.
+
+Make the check fail on these breaks without weakening any existing assertion:
+${breaks.map(describeBreak).join('\n')}
+
+Do not edit other files, re-create a break, or run vbw commit. Edits to this check file wait for one approval. Run its check command once on the unbroken code. Report the command, exit code (expected 0), and output tail in red_run. The build agent will supply the red proof by repeating the break with vbw mutate. Report any deletion you may not make in blockers instead of asking for permission to delete it.${voice}`,
+    { agentType: testAuthor, label: `tests ${id} ${file}`, phase: 'Build', schema: TEST_RESULT })
+  const blockers = result?.blockers || []
+  if (!result || blockers.length || !result.files?.length) {
+    return { file, failures: blockers.length ? blockers : [result ? 'the test author reported no changed files' : 'the test author stopped without reporting'] }
+  }
+  return { file, breaks, result }
+}
+
+const handOffRound = async (id, survivors) => {
+  const byFile = new Map()
+  const failures = []
+  for (const entry of survivors) {
+    const { rule, check_file: file } = entry || {}
+    if (typeof file !== 'string' || !file.trim()) {
+      failures.push(`not strengthened: (no check file): survivor ${rule || '(unknown rule)'} names no check file`)
+    } else if (typeof rule !== 'string' || !rule.trim()) {
+      failures.push(`not strengthened: ${file}: survivor names no rule`)
+    } else {
+      if (!byFile.has(file)) byFile.set(file, [])
+      byFile.get(file).push(entry)
+    }
+  }
+  const handed = []
+  for (const handoff of await Promise.all([...byFile].map(([file, breaks]) => strengthen(id, file, breaks)))) {
+    if (handoff.failures) failures.push(...handoff.failures.map(reason => `not strengthened: ${handoff.file}: ${reason}`))
+    else handed.push(handoff)
+  }
+  return { handed, failures }
+}
+
+const rerunPrompt = (id, round, handed, failures) => {
+  const reports = handed.map(({ file, breaks, result }) => `Strengthened ${file}. Reported files: ${JSON.stringify(result.files)}. Run on unbroken code: ${result.red_run?.command} (exit ${result.red_run?.exit}).
+${breaks.map(describeBreak).join('\n')}`).join('\n\n')
+  const repeat = handed.length ? `First commit each strengthened check file with vbw commit ${id} "<msg>" <check file>. If there is nothing to commit for a file, block the plan and report why instead of repeating a break against the same committed tree. Re-create only the listed breaks and run vbw mutate ${id} <rule> "<same break>" <files> for each one. Keep the original check selection. Edit each break out right after vbw mutate. In notes, say that the strengthened files wait for one approval.` : ''
+  const finish = failures.length
+    ? `Do not repeat breaks for the failed handoffs. Run vbw plan block ${id} with these reasons as written:
+${failures.join('\n')}`
+    : `Run vbw plan done ${id} once every break is red and removed. If a break stays green, report it in survivors. ${round === MUTATION_ROUNDS
+      ? `Then run vbw plan block ${id} "<rule, what you tried>".`
+      : 'Return without recording plan done or plan block for a survivor.'}`
+  return `Execute VBW plan ${id}. Start with: vbw show plan ${id}; then ${SINCE(id)}
+
+This is mutation handoff round ${round} of ${MUTATION_ROUNDS}. Do not repeat the build tasks or write or edit test or check files. Return [] in survivors if none remain.
+${reports}
+${repeat}
+${finish}${voice}`
+}
+
+const handOff = async (id, role, m, built) => {
+  for (let round = 1; round <= MUTATION_ROUNDS; round++) {
+    const { handed, failures } = await handOffRound(id, survivorsOf(built))
+    for (const reason of failures) log(`${id}: ${reason}`)
+    const rerun = await ask(rerunPrompt(id, round, handed, failures),
+      Object.assign({ agentType: `vbw:${role}`, label: `${role} (rerun ${round}) ${id}`, phase: 'Build', schema: BUILD_SURVIVORS },
+        m ? { model: m } : {}, effortOf(role, 'build')))
+    if (!rerun) return null
+    built = { ...rerun, notes: [...(built.notes || []), ...(rerun.notes || [])] }
+    if (failures.length) return { ...built, status: 'blocked', notes: [...built.notes, ...failures] }
+    const remaining = survivorsOf(built)
+    if (!remaining.length) return built
+    if (round === MUTATION_ROUNDS) {
+      const note = `${id}: mutation still green after ${round} rounds: ${remaining.map(entry => entry?.rule || '(unknown rule)').join(', ')}`
+      log(note)
+      return { ...built, status: 'blocked', notes: [...built.notes, note] }
+    }
+  }
+  return built
+}
+
 phase('Build')
-const results = await pipeline(plans, id => {
+const results = await pipeline(plans, async id => {
   const role = docs.includes(id) ? 'docs' : 'dev'
   const cell = rigor[id.split('.')[0]]
   const m = (cell && cell.models && cell.models[role]) || models[role]
   const tier = cell && cell.tier
   const mutate = tier === 'standard' || tier === 'deep' ? ` This plan's rigor tier: ${tier}. Do the mutation step of your instructions before vbw plan done.` : ''
-  return ask(`Execute VBW plan ${id}. Start with: vbw show plan ${id}; then ${SINCE(id)}${mutate}${role === 'dev' ? packNote(id) : ''}${voice}`,
+  const testNote = testAuthor ? `\n\nThe test author is ${testAuthor}. Do not write or edit any test or check file. Edit each mutation break out right after vbw mutate. Report breaks that stayed green in survivors instead of strengthening the checks. If any survive, do not run vbw plan done or vbw plan block for them in this call. Return [] in survivors if none remain.` : ''
+  const built = await ask(`Execute VBW plan ${id}. Start with: vbw show plan ${id}; then ${SINCE(id)}${mutate}${role === 'dev' ? packNote(id) : ''}${testNote}${voice}`,
     Object.assign({ agentType: `vbw:${role}`, label: `${role} ${id}`, phase: 'Build', schema: BUILD_RESULT },
-      m ? { model: m } : {}, effortOf(role, 'build')))
+      testAuthor ? { schema: BUILD_SURVIVORS } : {}, m ? { model: m } : {}, effortOf(role, 'build')))
+  return testAuthor && survivorsOf(built).length ? handOff(id, role, m, built) : built
 })
 
 // An agent that was stopped or died returns null: its plan stays "building"
