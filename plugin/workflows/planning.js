@@ -213,7 +213,8 @@ const handoffBlocked = blockers => ({ applied: false, summary: 'Planning could n
 const writeChecks = (pending, testAuthor) => pipeline(pending, ({ brief, reason }) =>
   ask(`Write or update tests only in ${brief.file} using this brief:\n${JSON.stringify(brief)}
 \nApply the project's formatter and linter only to this file. Return the cases you could not write in not_written. Report an edit or deletion you cannot make as a blocker, not a question. Run one listed check once using its argv, and report the real command, exit code and output tail in red_run. If you cannot run it, report a blocker rather than inventing a result.${reason === undefined ? '' : `\n\nThe Lead's rejection reason:\n${reason}`}`,
-    { agentType: testAuthor, label: `tests ${brief.file}`, phase: 'Plan', schema: TEST_RESULT }))
+    Object.assign({ agentType: testAuthor, label: `tests ${brief.file}`, phase: 'Plan', schema: TEST_RESULT },
+      models.tests ? { model: models.tests } : {}, effortFor('tests', 'write'))))
 
 const handOff = async (planContext, testAuthor) => {
   const plan = await ask(`Research and decompose these phases into plans with tasks. Return the full vbw apply draft and one brief per check file for ${testAuthor}. Write no test or check files and do not run vbw apply.${planContext}`,

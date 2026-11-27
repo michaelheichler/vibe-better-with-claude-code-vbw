@@ -88,6 +88,7 @@ which numbers new phases from it (docs/workflows.md).
 Every answer also carries `effort`: the current profile's effort table, the
 level each role and step runs at (`vbw config effort` prints the same table;
 docs/workflows.md). The router passes it to every workflow as `args.effort`.
+It holds `tests: {write: LEVEL}` only after you run `vbw config set effort.tests LEVEL` in this clone.
 
 ```json
 "effort": { "architect": { "decide": "xhigh", "scope": "high" },

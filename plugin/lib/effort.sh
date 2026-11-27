@@ -25,6 +25,8 @@ effort_table() {
       elif ($v | IN("low", "medium", "high", "xhigh", "max")) then empty
       else "\($r) \($s): effort \"\($v)\" is not one of low, medium, high, xhigh, max" end' "$file" | head -n 1)
   [ -z "$bad" ] || vbw_die "the effort table for profile '$profile' is wrong at $bad (fix $file)"
-  jq -c --arg p "$profile" --argjson chosen "${2:-null}" '.[$p] as $t
-    | reduce (($chosen // {}) | to_entries[]) as $c ($t; if has($c.key) then .[$c.key] |= map_values($c.value) else . end)' "$file"
+  # Arg 3 adds tests.write because no profile has a row for the test author.
+  jq -c --arg p "$profile" --argjson chosen "${2:-null}" --arg tests "${3:-}" '.[$p] as $t
+    | reduce (($chosen // {}) | to_entries[]) as $c ($t; if has($c.key) then .[$c.key] |= map_values($c.value) else . end)
+    | if $tests == "" then . else .tests = {write: $tests} end' "$file"
 }

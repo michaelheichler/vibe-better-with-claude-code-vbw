@@ -168,7 +168,8 @@ Make the check fail on these breaks without weakening any existing assertion:
 ${breaks.map(describeBreak).join('\n')}
 
 Do not edit other files, re-create a break, or run vbw commit. Edits to this check file wait for one approval. Run its check command once on the unbroken code. Report the command, exit code (expected 0), and output tail in red_run. The build agent will supply the red proof by repeating the break with vbw mutate. Report any deletion you may not make in blockers instead of asking for permission to delete it.${voice}`,
-    { agentType: testAuthor, label: `tests ${id} ${file}`, phase: 'Build', schema: TEST_RESULT })
+    Object.assign({ agentType: testAuthor, label: `tests ${id} ${file}`, phase: 'Build', schema: TEST_RESULT },
+      models.tests ? { model: models.tests } : {}, effortOf('tests', 'write')))
   const blockers = result?.blockers || []
   if (!result || blockers.length || !result.files?.length) {
     return { file, failures: blockers.length ? blockers : [result ? 'the test author reported no changed files' : 'the test author stopped without reporting'] }

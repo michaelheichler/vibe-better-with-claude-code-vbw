@@ -187,7 +187,8 @@ const runGroup = async ids => {
   const qa = testAuthor ? qaFixes.filter(f => f && ids.includes(f.id)) : []
   if (!qa.length) return devAsk(ids)
   const authored = await ask(testAuthorPrompt(qa),
-    { agentType: testAuthor, label: `tests ${ids.join('+')}`, phase: 'Fix', schema: TEST_RESULT })
+    Object.assign({ agentType: testAuthor, label: `tests ${ids.join('+')}`, phase: 'Fix', schema: TEST_RESULT },
+      models.tests ? { model: models.tests } : {}, effortOf('tests', 'write')))
   const reason = heldReason(authored)
   if (reason) {
     const why = `${testAuthor}: ${reason}`

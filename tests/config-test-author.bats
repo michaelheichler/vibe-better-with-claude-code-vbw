@@ -37,6 +37,13 @@ next_json() {
   printf '%s' "$output" | jq -e "$1" || { echo "$output"; false; }
 }
 
+tests_levels() { jq -c '[.tests // empty | .. | strings]'; }
+
+set_tests_role() {
+  "$VBW" config set model.tests opus > /dev/null
+  "$VBW" config set effort.tests high > /dev/null
+}
+
 store_raw_settings() {
   mkdir -p "${SETTINGS%/*}"
   printf '%s' "$1" > "$SETTINGS"
@@ -162,4 +169,46 @@ store_raw_settings() {
 @test "vbw next --json carries test_author null when the settings file is not JSON" {
   store_raw_settings 'not json'
   next_json 'has("test_author") and .test_author == null'
+}
+
+# Principle: Feed input, check the return value.
+@test "a set tests model and effort reach the models and the effort table the router passes to the workflows" {
+  set_tests_role
+  "$VBW" config models | jq -e '.tests == "opus"' > /dev/null || { "$VBW" config models; false; }
+  next_json '.effort | [.tests // empty | .. | strings] == ["high"]'
+}
+
+# Principle: Act, then check the state of the system under test or its collaborators through the public API.
+@test "default removes the tests model and effort from what the router passes" {
+  set_tests_role
+  "$VBW" config set model.tests default > /dev/null
+  "$VBW" config set effort.tests default > /dev/null
+  "$VBW" config models | jq -e 'has("tests") | not' > /dev/null || { "$VBW" config models; false; }
+  next_json '.effort | has("tests") | not'
+}
+
+# Principle: A test must verify what the code does for its client, never how it does it.
+@test "vbw config lists the tests model and effort once they are set" {
+  set_tests_role
+  vbw_run config
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  printf '%s\n' "$output" | grep -qx "model.tests: opus" || { echo "$output"; false; }
+  printf '%s\n' "$output" | grep -qx "effort.tests: high" || { echo "$output"; false; }
+}
+
+# Principle: The test fails when a real bug enters the code it exercises.
+@test "no profile gives the tests role a model or an effort, so nothing lists or passes one while it is unset" {
+  vbw_run config
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  printf '%s\n' "$output" | grep -Eq '^(model|effort)\.tests:' && { echo "$output"; false; }
+  "$VBW" config models | jq -e 'has("tests") | not' > /dev/null
+  "$VBW" config effort | jq -e 'has("tests") | not' > /dev/null
+}
+
+# Principle: Act, then check the state of the system under test or its collaborators through the public API.
+@test "effort.tests refuses a level Claude Code does not accept and keeps the stored one" {
+  "$VBW" config set effort.tests high > /dev/null
+  vbw_run config set effort.tests extreme
+  [ "$status" -ne 0 ]
+  [ "$("$VBW" config effort | tests_levels)" = '["high"]' ]
 }

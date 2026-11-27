@@ -35,7 +35,8 @@
 # shellcheck source=qa-inputs.sh
 . "$VBW_LIB/qa-inputs.sh"
 VBW_PROFILES=$(jq -c . "$VBW_LIB/profiles.json")
-VBW_ROLES="architect lead dev qa scout debugger docs"
+# tests lives in the clone file, because the test author may differ by clone.
+VBW_ROLES="architect lead dev qa scout debugger docs tests"
 
 # Overrides saved under the earlier role names keep working under VBW 1's:
 # planner -> lead, critic -> qa, builder -> dev (a one-time rename).
@@ -187,6 +188,28 @@ config_test_author_set() {
   fi
 }
 
+config_models() {
+  record_read | jq -c --argjson p "$VBW_PROFILES" --argjson t "$(vbw_tests_role)" '$p[.settings.profile] + (.settings.models // {}) | (if ((.qa // "") | ascii_downcase | contains("haiku")) then .qa = "sonnet" else . end)
+    | if $t.model then .tests = $t.model else . end'
+}
+
+config_effort() {
+  effort_table "$(record_read | jq -r ".settings.profile")" "$(record_read | jq -c ".settings.efforts // null")" "$(vbw_tests_role | jq -r '.effort // empty')"
+}
+
+# Because test_author is per clone, model.tests and effort.tests are stored beside it.
+config_test_author_key_set() {
+  local key="$1" value="$2"
+  case "$key:$value" in
+    test_author:*) config_test_author_set "$value" ;;
+    *:default) vbw_clone_setting_set "tests_${key%.tests}" default ;;
+    model.tests:) vbw_usage_error "model.tests must name a model (opus, sonnet, haiku or a model id) or default: the model of the test author" ;;
+    model.tests:*) vbw_clone_setting_set tests_model "$(jq -cn --arg v "$value" '$v')" ;;
+    effort.tests:low | effort.tests:medium | effort.tests:high | effort.tests:xhigh | effort.tests:max) vbw_clone_setting_set tests_effort "\"$value\"" ;;
+    *) vbw_usage_error "effort.tests must be low, medium, high, xhigh or max (or default): how hard the test author thinks" ;;
+  esac
+}
+
 config_list() {
   printf 'check_jobs: %s (%s)\n' "$(vbw_check_jobs)" "$(vbw_check_jobs_source)"
   config_machine_limit_line
@@ -194,11 +217,13 @@ config_list() {
   local test_author
   test_author=$(vbw_test_author)
   printf 'test_author: %s\n' "${test_author:-none}"
-  record_read | jq -r --argjson p "$VBW_PROFILES" '.settings as $s
+  record_read | jq -r --argjson p "$VBW_PROFILES" --argjson t "$(vbw_tests_role)" '.settings as $s
     | "profile: \($s.profile)", "autonomy: \($s.autonomy // "balanced")", "autonomy_cap: \($s.autonomy_cap)", "rigor: \($s.rigor // "auto")", "motion: \($s.motion // "default")", "command_timeout: \($s.command_timeout // 3600) seconds",
       "check_budget: \($s.check_budget // 120) seconds a unit (reported, never enforced)",
       ($p[$s.profile] + ($s.models // {}) | (if ((.qa // "") | ascii_downcase | contains("haiku")) then .qa = "sonnet" else . end) | to_entries[] | "model.\(.key): \(.value)"),
+      ($t.model // empty | "model.tests: \(.)"),
       ($p[$s.profile] | keys_unsorted[] as $r | "effort.\($r): \(($s.efforts // {})[$r] // "default")"),
+      ($t.effort // empty | "effort.tests: \(.)"),
       "mcp: \(if ($s.mcp // null) == null then "none" else [$s.mcp[] | .server + (if .read_only == false then "" elif .read_only == true then ":read-only" else ":read-only=" + (.read_only | join(",")) end)] | join(" ") end)"'
 }
 
@@ -219,12 +244,8 @@ cmd_config() {
     "")
       config_list
       ;;
-    models)
-      record_read | jq -c --argjson p "$VBW_PROFILES" '$p[.settings.profile] + (.settings.models // {}) | (if ((.qa // "") | ascii_downcase | contains("haiku")) then .qa = "sonnet" else . end)'
-      ;;
-    effort)
-      effort_table "$(record_read | jq -r ".settings.profile")" "$(record_read | jq -c ".settings.efforts // null")"
-      ;;
+    models) config_models ;;
+    effort) config_effort ;;
     autonomy)
       record_read | jq -r '.settings.autonomy // "balanced"'
       ;;
@@ -258,7 +279,7 @@ cmd_config() {
               [ -n "$(config_sound_names | awk -v v="$value" '$0 == v')" ] || config_sound_usage
               vbw_clone_setting_set sound "\"$value\"" ;;
           esac ;;
-        test_author) config_test_author_set "$value" ;;
+        test_author | model.tests | effort.tests) config_test_author_key_set "$key" "$value" ;;
         check_jobs)
           case "$value" in
             default) ;;

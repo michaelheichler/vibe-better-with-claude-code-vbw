@@ -192,7 +192,7 @@ next_decide() {
   counts=$(git -C "$VBW_ROOT" ls-files -z 2> /dev/null | jq -Rs "$VBW_JQ_DEFS"'[split("\u0000")[] | select(length > 0)]
     | {tracked: length, code: ([.[] | select((startswith(".vbw/") or is_doc) | not)] | length)}') || return $?
   # The profile's effort table; a wrong table stops here, before any answer.
-  effort=$(effort_table "$(printf '%s' "$slim" | jq -r '.settings.profile')" "$(printf '%s' "$slim" | jq -c '.settings.efforts // null')") || exit 1
+  effort=$(effort_table "$(printf '%s' "$slim" | jq -r '.settings.profile')" "$(printf '%s' "$slim" | jq -c '.settings.efforts // null')" "$(vbw_tests_role | jq -r '.effort // empty')") || exit 1
   profile=$(interview_effective "$slim") || return $?
   holder=$(next_holder "$slim") || return $?
   # What each pass covered: the digests of the phases (the saved results folders count only while the contract naming them is approved), the passes

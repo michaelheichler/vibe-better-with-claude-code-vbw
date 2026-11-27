@@ -151,9 +151,18 @@ unusable_result_blocks_the_fix() {
 }
 
 # Principle: Check the call count and the arguments of each mocked call.
-@test "the test author call carries no model or effort while the Debugger keeps its own" {
+@test "with no tests model or effort, the test author call carries no model or effort while the Debugger keeps its own" {
   local out
   out=$(run_wf "$(set_args '{"models":{"debugger":"sonnet"},"effort":{"debugger":{"fix":"high"}}}')" "$(fix_resp "$TA")")
   expect "$out" '.calls[0].opts.agentType == $ta and (.calls[0].opts | (has("model") or has("effort")) | not)' --arg ta "$WRITER"
   expect "$out" '.calls[1].opts.model == "sonnet" and .calls[1].opts.effort == "high"'
+}
+
+# Principle: Check the call count and the arguments of each mocked call.
+@test "a set tests model and effort reach the test author call, and every other call stays as without them" {
+  local unset_out out
+  unset_out=$(run_wf "$(set_args '{"models":{"debugger":"sonnet"},"effort":{"debugger":{"fix":"high"}}}')" "$(fix_resp "$TA")")
+  out=$(run_wf "$(set_args '{"models":{"debugger":"sonnet","tests":"opus"},"effort":{"debugger":{"fix":"high"},"tests":{"write":"low"}}}')" "$(fix_resp "$TA")")
+  expect "$out" '[.calls[] | select(.opts.agentType == $ta) | .opts | [.model, .effort]] == [["opus", "low"]]' --arg ta "$WRITER"
+  expect "$out" '(.calls[] | select(.opts.agentType == $ta) | .opts) |= del(.model, .effort) | .calls == $u.calls' --arg ta "$WRITER" --argjson u "$unset_out"
 }

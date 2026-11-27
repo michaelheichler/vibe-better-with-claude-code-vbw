@@ -98,7 +98,8 @@ if (fix) {
   let regression = null
   if (testAuthor) {
     regression = await ask(`Write only the failing regression test for this diagnosis. Do not change production code or commit. Read .vbw/map.md for the project's test conventions if it exists. Add the case to the existing test file for the area. Create a file only when none exists. The first run must fail for the bug in the diagnosis. Report its command, exit code and output tail. For each case, report the behaviour it protects, the regression it catches and the principle it follows. Copy refusals into refused verbatim through their Next: line. Report any write or deletion you cannot make in blockers with the reason and the next step instead of asking a question.\n\nProblem: ${problem}\n\nDiagnosis: ${JSON.stringify(fix)}`,
-      { agentType: testAuthor, label: 'tests regression', phase: 'Fix', schema: TEST_RESULT })
+      Object.assign({ agentType: testAuthor, label: 'tests regression', phase: 'Fix', schema: TEST_RESULT },
+        models.tests ? { model: models.tests } : {}, effortOf('tests', 'write')))
     const blockers = regressionBlockers(regression)
     if (blockers.length) return reply({ blocked: { by: 'tests regression', blockers }, regression })
   }
