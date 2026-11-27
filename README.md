@@ -367,6 +367,7 @@ Approval, checking and shipping always stop for you, whatever the preset. Autono
 | `motion` | `full` / `calm` / `off` / `default` | Panel animation; `default` follows your interview level |
 | `sound` | `off` / a voice (`arnold`, `charlize`, `darth`, `eric`, `homer`, `peter`, `stephen`) / `default` | The panel's "needs you" sound: which voice, or none; `default` picks among all. Your own choice in this clone, not shared through git |
 | `test_author` | `name` / `plugin:name` / `default` | Stores an agent type for this clone. The `vbw:` prefix is not allowed. `default` clears it. When set, that agent writes the tests in planning, QA fix rounds, mutation and `/vbw:debug` |
+| `model.tests` / `effort.tests` | a model or an effort level, as for the other roles / `default` | The model and effort of the test author. Unset by default, and no profile sets them. Kept in this clone, like `test_author` |
 | status line | `vbw statusline on` / `off` | The status line |
 
 Your own session keeps the model you chose with `/model`; it must be Sonnet, Opus or Fable for auto mode.

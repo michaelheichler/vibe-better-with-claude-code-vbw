@@ -1047,6 +1047,9 @@ holding roles and, under each role, steps. The levels are `low`, `medium`,
 | `qa` | `verify` |
 | `scout` | `survey`, `merge` |
 | `debugger` | `investigate`, `diagnose`, `fix` |
+| `tests` | `write` (only when `effort.tests` is set) |
+
+No profile has a `tests` row. The `tests` role is the test author that `test_author` names, and `vbw config set effort.tests LEVEL` adds `tests: {write: LEVEL}` to the table. Without it the test author call carries no effort.
 
 The profile's `lead.close` effort is still sent to the closing step, which runs on Haiku in every profile; `model.lead` sets the model the Lead plans with and does not change the closing step.
 
@@ -1067,7 +1070,8 @@ high, xhigh, max (fix plugin/lib/efforts.json)`.
 
 A workflow agent inherits the session model unless `args.models` names one for
 its role (`{architect, lead, dev, qa, scout, debugger, docs}`), which the router fills from the
-project's model profile. The session itself must run an auto-mode-capable model
+project's model profile. `vbw config models` adds `tests`, the test author's model, only
+after you run `vbw config set model.tests MODEL` in this clone, and only the test author call uses it. The session itself must run an auto-mode-capable model
 (Sonnet, Opus or Fable; probe G4).
 
 ## Why agents share one folder (decided 2026-10-01)
