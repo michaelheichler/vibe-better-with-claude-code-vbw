@@ -35,14 +35,27 @@ plugin_copy() {
         | ($t[$r.key][$s] // null) | IN("low", "medium", "high", "xhigh", "max"))))' "$EFFORTS"
 }
 
-@test "R107: closing a run and documentation get a lower effort than building, planning and QA a higher one, in every profile" {
+# Principle: Feed input, check the return value.
+@test "R107: closing a run and documentation get a lower effort than building, planning and QA a higher one, in the quality and budget profiles" {
   jq -e "$RANK"'
-    all(.[]; (.lead.close | rank) < (.dev.build | rank)
+    all(.quality, .budget; (.lead.close | rank) < (.dev.build | rank)
       and (.docs.build | rank) < (.dev.build | rank)
       and (.architect.scope | rank) > (.dev.build | rank)
       and (.architect.decide | rank) > (.dev.build | rank)
       and (.lead.plan | rank) > (.dev.build | rank)
       and (.qa.verify | rank) > (.dev.build | rank))' "$EFFORTS"
+}
+
+# Principle: Feed input, check the return value.
+@test "R107: the balanced profile gives each role and step the effort of the owner's roster, and the test author none" {
+  jq -e '.balanced == {
+    architect: {decide: "xhigh", scope: "high", recommend: "medium"},
+    lead: {plan: "medium", close: "low"},
+    dev: {build: "medium", fix: "medium"},
+    docs: {build: "high"},
+    qa: {verify: "high"},
+    scout: {survey: "high", merge: "high"},
+    debugger: {investigate: "medium", diagnose: "high", fix: "medium"}}' "$EFFORTS"
 }
 
 @test "R107: vbw config effort prints the table of the current profile, and follows a profile change" {

@@ -223,12 +223,13 @@ ship_next_line() {
 
 # --- settings ------------------------------------------------------------------
 
-@test "config resolves VBW 1's seven roles from the profile and per-role overrides" {
+# Principle: Feed input, check the return value.
+@test "config resolves every role and the test author from the profile and per-role overrides" {
   vbw_run config
   [[ "$output" == *"profile: balanced"* ]]
-  [[ "$output" == *"model.dev: sonnet"* ]]
+  [[ "$output" == *"model.dev: opus"* ]] || { echo "$output"; false; }
   vbw_run config models
-  [ "$output" = '{"architect":"opus","lead":"opus","dev":"sonnet","qa":"sonnet","scout":"sonnet","debugger":"sonnet","docs":"sonnet"}' ]
+  printf '%s' "$output" | jq -e '. == {architect: "opus", lead: "fable", dev: "opus", qa: "sol-5.6", scout: "deepseek-v4-flash", debugger: "sol-5.6", docs: "deepseek-v4-flash", tests: "sol-5.6"}' || { echo "$output"; false; }
   "$VBW" config set profile budget > /dev/null
   "$VBW" config set model.dev claude-opus-5-5 > /dev/null
   vbw_run config models
@@ -245,10 +246,11 @@ ship_next_line() {
   jq -e '.settings.models == {lead: "opus", qa: "haiku", dev: "opus"}' .vbw/record.json
 }
 
+# Principle: Feed input, check the return value.
 @test "docs/rigor.md's balanced tier table gives the Lead, Scout, Dev and QA their profile models" {
   local doc="$REPO_ROOT/docs/rigor.md" row
-  jq -e '.balanced.lead == "opus" and .balanced.scout == "sonnet"' "$PLUGIN_ROOT/lib/profiles.json"
-  jq -e '[.balanced.standard.models, .balanced.deep.models] | all(.dev == "sonnet" and .qa == "sonnet")' "$PLUGIN_ROOT/lib/tiers.json"
+  jq -e '.balanced.lead == "fable" and .balanced.scout == "deepseek-v4-flash"' "$PLUGIN_ROOT/lib/profiles.json"
+  jq -e '[.balanced.standard.models, .balanced.deep.models] | all(.dev == "opus" and .qa == "sol-5.6")' "$PLUGIN_ROOT/lib/tiers.json"
   row=$(grep -E '^\| `standard` \|' "$doc")
   [[ "$row" == *"| Lead on Opus; Dev and QA on Sonnet |"* ]] || { echo "$row"; false; }
   row=$(grep -E '^\| `deep` \|' "$doc")

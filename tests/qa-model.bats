@@ -28,14 +28,15 @@ next_models() { # PROFILE TIER: the P1 rigor models of vbw next --json
   printf '%s' "$output" | jq -c '.rigor.P1.models'
 }
 
+# Principle: Use a parameterized test for several inputs.
 @test "no profile and no tier cell gives QA Haiku, in the tables or in vbw next" {
   jq -e 'all(.[]; .qa != "haiku")' "$PROFILES"
-  jq -e 'all(.[][]; .models.qa | IN("sonnet", "opus", "default"))' "$TIERS"
+  jq -e 'all(.[][]; .models.qa | ascii_downcase | contains("haiku") | not)' "$TIERS"
   fixture_copy planned
   local p t
   for p in quality balanced budget; do
     for t in express standard deep; do
-      next_models "$p" "$t" | jq -e '.qa | IN("sonnet", "opus", "default")' || { echo "$p $t"; false; }
+      next_models "$p" "$t" | jq -e '.qa | ascii_downcase | contains("haiku") | not' || { echo "$p $t"; false; }
     done
   done
 }
@@ -53,12 +54,13 @@ next_models() { # PROFILE TIER: the P1 rigor models of vbw next --json
   [[ "${lines[1]}" == *"haiku ● scout"* ]]
 }
 
-@test "other roles keep their models: budget scout on haiku, express dev on haiku, the rest as before" {
+# Principle: Feed input, check the return value.
+@test "other roles keep their models: budget scout on haiku, express dev on haiku, balanced on the owner's roster" {
   jq -e '.quality == {architect: "opus", lead: "opus", dev: "opus", qa: "sonnet", scout: "sonnet", debugger: "opus", docs: "sonnet"}
-    and .balanced == {architect: "opus", lead: "opus", dev: "sonnet", qa: "sonnet", scout: "sonnet", debugger: "sonnet", docs: "sonnet"}
+    and .balanced == {architect: "opus", lead: "fable", dev: "opus", qa: "sol-5.6", scout: "deepseek-v4-flash", debugger: "sol-5.6", docs: "deepseek-v4-flash", tests: "sol-5.6"}
     and (.budget | del(.qa)) == {architect: "sonnet", lead: "sonnet", dev: "sonnet", scout: "haiku", debugger: "sonnet", docs: "sonnet"}' "$PROFILES"
   jq -e '(.quality | map_values(.models.dev)) == {express: "sonnet", standard: "opus", deep: "opus"}
-    and (.balanced | map_values(.models.dev)) == {express: "sonnet", standard: "sonnet", deep: "sonnet"}
+    and (.balanced | map_values(.models)) == {express: {dev: "opus", qa: "sol-5.6"}, standard: {dev: "opus", qa: "sol-5.6"}, deep: {dev: "opus", qa: "sol-5.6"}}
     and (.budget | map_values(.models.dev)) == {express: "haiku", standard: "sonnet", deep: "sonnet"}' "$TIERS"
 }
 
@@ -97,6 +99,7 @@ next_models() { # PROFILE TIER: the P1 rigor models of vbw next --json
   echo "$output" | jq -e '.rigor.P1.models.qa | IN("sonnet", "opus", "default")'
 }
 
+# Principle: Act, then check the state of the system under test or its collaborators through the public API.
 @test "the status line shows the effective QA model: a Haiku override reads Sonnet, an opus one Opus" {
   vbw_setup
   vbw_git_project
@@ -106,7 +109,7 @@ next_models() { # PROFILE TIER: the P1 rigor models of vbw next --json
   [[ "${lines[1]}" != *"haiku"* ]]
   edit_record '.settings.models = {qa: "opus"}'
   run bash -c 'jq -nc --arg d "$1" "{workspace: {project_dir: \$d}}" | NO_COLOR=1 bash "$2"' _ "$PROJECT" "$SL"
-  [[ "${lines[1]}" == *"● architect ● lead ● qa"* ]]
+  [[ "${lines[1]}" == *"opus ● architect ● dev ● qa │"* ]]
 }
 
 @test "the docs say QA never uses Haiku, and the budget profile no longer lists Haiku for QA" {

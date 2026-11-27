@@ -37,6 +37,18 @@ next_json() {
   printf '%s' "$output" | jq -e "$1" || { echo "$output"; false; }
 }
 
+config_models_holds() {
+  vbw_run config models
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  printf '%s' "$output" | jq -e "$@" > /dev/null || { echo "$output"; false; }
+}
+
+config_lists_line() {
+  vbw_run config
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  printf '%s\n' "$output" | grep -qxF "$1" || { echo "$output"; false; }
+}
+
 store_raw_settings() {
   mkdir -p "${SETTINGS%/*}"
   printf '%s' "$1" > "$SETTINGS"
@@ -139,6 +151,41 @@ store_raw_settings() {
 @test "vbw config lists test_author as none when the settings file is not JSON" {
   store_raw_settings 'not json'
   config_lists_test_author none
+}
+
+# Principle: Act, then check the state of the system under test or its collaborators through the public API.
+@test "model.tests set to a model id reaches vbw config models" {
+  vbw_run config set model.tests claude-opus-5-5
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  config_models_holds '.tests == "claude-opus-5-5"'
+}
+
+# Principle: Act, then check the state of the system under test or its collaborators through the public API.
+@test "model.tests default removes the override, so a profile without a tests model lists none" {
+  "$VBW" config set profile quality > /dev/null
+  "$VBW" config set model.tests claude-opus-5-5 > /dev/null
+  vbw_run config set model.tests default
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  config_models_holds 'has("tests") | not'
+}
+
+# Principle: Feed input, check the return value.
+@test "vbw config models in the balanced profile carries the tests model the profile defines" {
+  "$VBW" config set profile balanced > /dev/null
+  config_models_holds --slurpfile p "$PLUGIN_ROOT/lib/profiles.json" '(.tests | type == "string") and .tests == $p[0].balanced.tests'
+}
+
+# Principle: A test must verify what the code does for its client, never how it does it.
+@test "vbw config lists the balanced profile's tests model" {
+  "$VBW" config set profile balanced > /dev/null
+  config_lists_line "model.tests: $(jq -r '.balanced.tests' "$PLUGIN_ROOT/lib/profiles.json")"
+}
+
+# Principle: A test must verify what the code does for its client, never how it does it.
+@test "vbw config lists a model.tests override in a profile without a tests model" {
+  "$VBW" config set profile quality > /dev/null
+  "$VBW" config set model.tests claude-opus-5-5 > /dev/null
+  config_lists_line "model.tests: claude-opus-5-5"
 }
 
 # Principle: Feed input, check the return value.

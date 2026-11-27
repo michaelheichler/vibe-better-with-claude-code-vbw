@@ -10,7 +10,7 @@ load helper
 RUN="$BATS_TEST_DIRNAME/helpers/run-workflow.js"
 PLANNING="$PLUGIN_ROOT/workflows/planning.js"
 PROFILES="$PLUGIN_ROOT/lib/profiles.json"
-BALANCED='{"architect": "opus", "lead": "opus", "dev": "sonnet", "qa": "sonnet", "scout": "sonnet", "debugger": "sonnet", "docs": "sonnet"}'
+BALANCED='{"architect": "opus", "lead": "fable", "dev": "opus", "qa": "sol-5.6", "scout": "deepseek-v4-flash", "debugger": "sol-5.6", "docs": "deepseek-v4-flash", "tests": "sol-5.6"}'
 
 setup() {
   vbw_setup
@@ -19,7 +19,8 @@ setup() {
 }
 teardown() { vbw_teardown; }
 
-@test "R119: vbw config models in the balanced profile: Architect and Lead on Opus, every other role on Sonnet" {
+# Principle: Feed input, check the return value.
+@test "R119: vbw config models in the balanced profile gives every role, the test author included, its roster model" {
   "$VBW" config set profile balanced > /dev/null
   vbw_run config models
   [ "$status" -eq 0 ]
@@ -30,7 +31,8 @@ teardown() { vbw_teardown; }
   jq -e --argjson b "$BALANCED" '.balanced == $b' "$PROFILES"
 }
 
-@test "R119: the planning workflow started with the balanced models runs the Architect and the Lead on Opus, nothing else" {
+# Principle: Check the call count and the arguments of each mocked call.
+@test "R119: the planning workflow started with the balanced models runs the Architect and the Lead on their balanced models" {
   command -v node > /dev/null || skip "node is not installed"
   "$VBW" config set profile balanced > /dev/null
   local models out
@@ -38,8 +40,8 @@ teardown() { vbw_teardown; }
   out=$(node "$RUN" "$PLANNING" "$(jq -nc --argjson m "$models" '{requirements: [{id: "R1", proof: "auto", text: "One"}], models: $m, session: "s1"}')" \
     '{"architect (decide)": {"decisions": []}, "architect (scope)": {"phases": [{"id": "P1", "title": "T", "reqs": ["R1"], "goal": "g", "criteria": ["c"]}], "notes": []}, "lead": {"applied": true, "summary": "planned", "blockers": []}, "close run": {"ended": true, "recorded": true, "report": "ok"}}')
   # The Lead's planning step runs on Opus; the run's closing step runs on Haiku by D369 (tests/close-haiku.bats).
-  printf '%s' "$out" | jq -e '[.calls[] | select(.opts.agentType == "vbw:lead" and .opts.label == "lead")] | length == 1 and all(.[]; .opts.model == "opus")' || { echo "$out"; false; }
-  printf '%s' "$out" | jq -e '[.calls[] | select(.opts.agentType != "vbw:lead" and .opts.agentType != "vbw:architect") | .opts.model] | all(. == "sonnet")' || { echo "$out"; false; }
+  printf '%s' "$out" | jq -e --argjson b "$BALANCED" '[.calls[] | select(.opts.agentType == "vbw:lead" and .opts.label == "lead")] | length == 1 and all(.[]; .opts.model == $b.lead)' || { echo "$out"; false; }
+  printf '%s' "$out" | jq -e --argjson b "$BALANCED" '[.calls[] | select(.opts.agentType == "vbw:architect")] | length == 2 and all(.[]; .opts.model == $b.architect)' || { echo "$out"; false; }
 }
 
 @test "R119: the quality and budget profiles give every role the same model as before" {
@@ -51,15 +53,16 @@ teardown() { vbw_teardown; }
   printf '%s' "$output" | jq -e '. == {architect: "sonnet", lead: "sonnet", dev: "sonnet", qa: "sonnet", scout: "haiku", debugger: "sonnet", docs: "sonnet"}' || { echo "$output"; false; }
 }
 
+# Principle: Act, then check the state of the system under test or its collaborators through the public API.
 @test "R119: a user's own per-role model still wins over the balanced default" {
   "$VBW" config set profile balanced > /dev/null
   "$VBW" config set model.lead sonnet > /dev/null
   "$VBW" config set model.dev claude-opus-5-5 > /dev/null
   vbw_run config models
-  printf '%s' "$output" | jq -e '.lead == "sonnet" and .dev == "claude-opus-5-5" and .architect == "opus" and .qa == "sonnet"' || { echo "$output"; false; }
+  printf '%s' "$output" | jq -e --argjson b "$BALANCED" '.lead == "sonnet" and .dev == "claude-opus-5-5" and .architect == $b.architect and .qa == $b.qa' || { echo "$output"; false; }
   "$VBW" config set model.lead default > /dev/null
   vbw_run config models
-  printf '%s' "$output" | jq -e '.lead == "opus"' || { echo "$output"; false; }
+  printf '%s' "$output" | jq -e --argjson b "$BALANCED" '.lead == $b.lead' || { echo "$output"; false; }
 }
 
 @test "R119: README, the config and profile skills and docs/record.md show the Lead on Opus in balanced" {

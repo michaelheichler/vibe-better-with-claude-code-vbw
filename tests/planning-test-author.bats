@@ -99,11 +99,19 @@ malformed_first_answer_blocks() {
 }
 
 # Principle: Check the call count and the arguments of each mocked call.
-@test "each test author call runs the configured agent type in the Plan phase, with the result schema and no model or effort" {
+@test "without models.tests each test author call runs the configured agent type in the Plan phase, with the result schema and no model or effort" {
   standard
   printf '%s' "$output" | jq -e --arg t "$AUTHOR" '[.calls[] | select(.opts.label | startswith("tests ")) | .opts
     | .agentType == $t and .phase == "Plan" and (.schema.required | sort) == ["blockers", "cases", "files", "not_written", "red_run", "refused"]
       and (has("model") | not) and (has("effort") | not)] == [true, true]' > /dev/null || { echo "$output"; false; }
+}
+
+# Principle: Check the call count and the arguments of each mocked call.
+@test "with models.tests each test author call runs on that model with no effort, and the Lead keeps its own" {
+  run node "$RUN" "$WF/planning.js" "$(args "$(jq -nc --arg t "$AUTHOR" '{test_author: $t, models: {lead: "opus", architect: "opus", tests: "claude-opus-5-5"}}')")" "$(responses '{}')"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  holds '[.calls[] | select(.opts.label | startswith("tests ")) | .opts | .model == "claude-opus-5-5" and (has("effort") | not)] == [true, true]'
+  holds '[.calls[] | select(.opts.label == "lead" or .opts.label == "lead (apply)") | .opts.model] == ["opus", "opus"]'
 }
 
 # Principle: Check the call count and the arguments of each mocked call.

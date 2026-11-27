@@ -71,7 +71,7 @@ held_without_dev() {
 }
 
 # Principle: Observable behavior is an operation or a state that helps a client reach one of its goals.
-@test "red: the test author call carries no model and no effort, and asks for the shared result schema" {
+@test "red: without models.tests the test author call carries no model and no effort, and asks for the shared result schema" {
   local args
   args=$(jq -nc --argjson a "$(with_author)" '$a + {rigor: {P1: {tier: "deep", models: {dev: "opus"}}}, effort: {dev: {fix: "high"}, lead: {close: "low"}}}')
   run wf "$args" "$(responses "$(jq -nc --argjson ta "$TA" '{"tests F1": $ta}')")"
@@ -80,6 +80,16 @@ held_without_dev() {
     and $o.schema.required == ["files","cases","not_written","red_run","blockers","refused"]
     and $o.schema.properties.cases.items.required == ["name","behaviour","regression","principle"]
     and $o.schema.properties.red_run.required == ["command","exit","tail"]' || { echo "$output"; false; }
+}
+
+# Principle: Check the call count and the arguments of each mocked call.
+@test "red: with models.tests the test author call runs on that model with no effort, and the Dev keeps its own" {
+  local args
+  args=$(jq -nc --argjson a "$(with_author)" '$a + {models: {dev: "sonnet", tests: "claude-opus-5-5"}, effort: {dev: {fix: "high"}, lead: {close: "low"}}}')
+  run wf "$args" "$(responses "$(jq -nc --argjson ta "$TA" '{"tests F1": $ta}')")"
+  printf '%s' "$output" | jq -e --arg t "$T" '([.calls[] | select(.opts.agentType == $t)][0].opts // {}) as $o
+    | ($o | keys) == ["agentType","label","model","phase","schema"] and $o.model == "claude-opus-5-5"
+    and ([.calls[] | select(.opts.agentType == "vbw:dev")][0].opts | .model == "sonnet" and .effort == "high")' || { echo "$output"; false; }
 }
 
 # Principle: For a text-producing function, assert on a transformation of the input.

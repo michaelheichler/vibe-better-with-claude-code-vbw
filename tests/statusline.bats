@@ -27,6 +27,7 @@ render() { cc_json | NO_COLOR=1 bash "$SL"; }
   [ -z "$output" ] || { printf '%s\n' "$output"; false; }
 }
 
+# Principle: Act, then check the state of the system under test or its collaborators through the public API.
 @test "in a VBW project it shows progress and the last next step" {
   "$VBW" init > /dev/null
   printf '# x\n\n## Requirements\n\n- R1 [auto] One\n- R2 [human] Two\n' > .vbw/spec.md
@@ -34,7 +35,7 @@ render() { cc_json | NO_COLOR=1 bash "$SL"; }
   "$VBW" next > /dev/null
   run render
   [[ "${lines[0]}" == "[VBW] project with space │ M1 First milestone │ ░░░░░░░░░░ 0/2 done │ ✓ idle: plan is next" ]]
-  [[ "${lines[1]}" == "Team   opus ● architect ● lead │ sonnet ● dev ● qa ● scout ● debugger ● docs │ profile balanced · autonomy balanced" ]]
+  [ "${lines[1]}" = "Team   opus ● architect ● dev │ fable ● lead │ sol-5.6 ● qa ● debugger │ deepseek-v4-flash ● scout ● docs │ profile balanced · autonomy balanced" ]
   [ "${#lines[@]}" -eq 5 ]
 }
 

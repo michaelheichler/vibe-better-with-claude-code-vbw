@@ -151,9 +151,17 @@ unusable_result_blocks_the_fix() {
 }
 
 # Principle: Check the call count and the arguments of each mocked call.
-@test "the test author call carries no model or effort while the Debugger keeps its own" {
+@test "without models.tests the test author call carries no model or effort while the Debugger keeps its own" {
   local out
   out=$(run_wf "$(set_args '{"models":{"debugger":"sonnet"},"effort":{"debugger":{"fix":"high"}}}')" "$(fix_resp "$TA")")
   expect "$out" '.calls[0].opts.agentType == $ta and (.calls[0].opts | (has("model") or has("effort")) | not)' --arg ta "$WRITER"
+  expect "$out" '.calls[1].opts.model == "sonnet" and .calls[1].opts.effort == "high"'
+}
+
+# Principle: Check the call count and the arguments of each mocked call.
+@test "with models.tests the test author call runs on that model with no effort while the Debugger keeps its own" {
+  local out
+  out=$(run_wf "$(set_args '{"models":{"debugger":"sonnet","tests":"claude-opus-5-5"},"effort":{"debugger":{"fix":"high"}}}')" "$(fix_resp "$TA")")
+  expect "$out" '.calls[0].opts.agentType == $ta and .calls[0].opts.model == "claude-opus-5-5" and (.calls[0].opts | has("effort") | not)' --arg ta "$WRITER"
   expect "$out" '.calls[1].opts.model == "sonnet" and .calls[1].opts.effort == "high"'
 }

@@ -38,19 +38,20 @@ project() {
   printf '%s' "$out" | jq -e '[.calls[] | select(.opts.agentType == "vbw:architect")] | length == 2 and all(.[]; .opts.model == "opus")' || { echo "$out"; false; }
 }
 
-@test "R101: QA is Sonnet or Opus in every profile and every rigor tier, in vbw config models and vbw next" {
+# Principle: Use a parameterized test for several inputs.
+@test "R101: QA is never Haiku in any profile or rigor tier, in vbw config models and vbw next" {
   rigor_project 1
   rigor_apply "$(rigor_doc 1 "" src/note.txt)" > /dev/null
   local p t
   for p in quality balanced budget; do
     "$VBW" config set profile "$p" > /dev/null
     vbw_run config models
-    printf '%s' "$output" | jq -e '.qa | IN("sonnet", "opus")' || { echo "$p: $output"; false; }
+    printf '%s' "$output" | jq -e '.qa | ascii_downcase | contains("haiku") | not' || { echo "$p: $output"; false; }
     for t in express standard deep; do
       edit_record ".phases[0].tier = \"$t\""
       vbw_run next --json
       [ "$status" -eq 0 ]
-      printf '%s' "$output" | jq -e '.rigor.P1.models.qa | IN("sonnet", "opus")' || { echo "$p $t: $output"; false; }
+      printf '%s' "$output" | jq -e '.rigor.P1.models.qa | ascii_downcase | contains("haiku") | not' || { echo "$p $t: $output"; false; }
     done
   done
 }
