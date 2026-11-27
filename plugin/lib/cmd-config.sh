@@ -35,6 +35,7 @@
 # shellcheck source=qa-inputs.sh
 . "$VBW_LIB/qa-inputs.sh"
 VBW_PROFILES=$(jq -c . "$VBW_LIB/profiles.json")
+# tests lives in the clone file, because the test author may differ by clone.
 VBW_ROLES="architect lead dev qa scout debugger docs tests"
 
 # Overrides saved under the earlier role names keep working under VBW 1's:
