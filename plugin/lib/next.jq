@@ -153,6 +153,11 @@ def red_first_round($ids): . as $r
   # refused fix done, an interrupted Dev, a user commit) is proved again first.
   elif ($open_fixes | length) > 0 and ($reprove | not) then
     result("fix"; false; "Run the fix workflow for \($open_fixes | join(", "))"; {fixes: $open_fixes, groups: $fix_groups})
+    | .detail.qa_fixes = [$r.fixes[] | select(.status == "open" and .source == "qa") | .req as $q
+      | [$r.checks[] | select(.req == $q)] as $checks
+      | {id, req: $q, finding: (.note // ""), checks: [$checks[].id],
+         check_files: ([$checks[] | (.files // [])[]]
+           - [$r.checks[] | select(.req != $q) | (.files // [])[]] | unique)}]
   # Waiting files belong to checks, and checks only to [auto] requirements, which stale
   # evidence puts in $unproven: a $reprove with waiting files is always caught here.
   elif ($waiting | length) > 0 and ($unproven | length) > 0 then

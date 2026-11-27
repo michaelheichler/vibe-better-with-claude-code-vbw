@@ -169,6 +169,12 @@ Then run `vbw next` again. Once you commit the files the step is gone and `vbw n
 | 11 | a `human` requirement is `open` and not skipped, or one moved from a shipped milestone is `open` | `accept` (one scenario at a time) | yes |
 | 12 | otherwise | `ship` (`vbw ship`, which refuses while a file of the milestone's work is uncommitted (its plans' files and the protected check files, in the project or in a submodule by project path), names each one with its plan and `vbw commit` as the next step; a user's own file never blocks it and is never named; the proof reads files on disk, so the milestone's work must be in git history before it ships; a submodule's files are read in the submodule, and its pointer moved by VBW's commits there is no change, docs/workflows.md "Submodules"); when the only unfinished requirements are `human` ones you skipped, `detail.later` lists them: ship now and judge them in the next milestone, or judge them now | yes |
 
+On the `fix` action (row 9), `detail.qa_fixes` lists only open fixes that
+QA reported. Each entry has `id`, `req`, `finding`, `checks` (the
+requirement's check IDs) and `check_files` (the files those checks name
+that no other requirement's checks name). The router passes this array
+to the fixing workflow as `args.qa_fixes`.
+
 ## The loop step
 
 `vbw loop next` is the loop's step (docs/loop.md). It runs the actions that
