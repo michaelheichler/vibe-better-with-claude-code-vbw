@@ -15,20 +15,27 @@ never by force push.
 permanent `dev` branch and a `main` that takes pull requests only. For this fork
 the rules in this file replace the Git Workflow section where the two disagree.
 
+The owner decided on 2026-11-27 that all work deploys to the fork's `main`
+(`michaelheichler/vibe-better-with-claude-code-vbw`), and swt-labs `main` stays
+intact. Local `main` tracks `fork/main`. A feature branch merges into local
+`main`, then a person pushes `main` to the fork. The fork needs no pull request
+and applies no green CI gate. The owner accepts a red CI when every failing case
+has a known name, such as the #8 guard cases while that ticket is open.
+
 ## Remotes
 
 | Remote | URL | Role |
 | --- | --- | --- |
-| `origin` | `https://github.com/swt-labs/vibe-better-with-claude-code-vbw` | Fetch only, by rule |
-| `fork` | `https://github.com/michaelheichler/vibe-better-with-claude-code-vbw` | Every work branch and pull request |
+| `origin` | `https://github.com/swt-labs/vibe-better-with-claude-code-vbw` | Fetch only, by rule. Source of upstream merges |
+| `fork` | `https://github.com/michaelheichler/vibe-better-with-claude-code-vbw` | Push target. Local `main` tracks `fork/main` |
 
 `git remote -v` shows the swt-labs URL for the push side of `origin` too, so a
 bare `git push` aimed at `origin` reaches swt-labs. Nobody pushes there. All work
-that leaves this clone goes to `fork`.
+that leaves this clone goes to `fork`, mostly as pushes of `main`.
 
 This clone has two GitHub remotes and no default repository for `gh`
 (`gh repo set-default --view` reports none), so every `gh` command below names
-`--repo`.
+its repository.
 
 ## Sync procedure
 
@@ -41,10 +48,11 @@ Run these steps when swt-labs releases a new version. The example uses 2.1.33.
    git fetch fork --prune
    ```
 
-2. Branch from the fork's `main`, named after the upstream version.
+2. Switch to local `main` and fast-forward it to the fork.
 
    ```sh
-   git switch -c sync/2.1.33 fork/main
+   git switch main
+   git merge --ff-only fork/main
    ```
 
 3. Merge upstream. Always keep the merge commit and never rebase.
@@ -72,34 +80,19 @@ Run these steps when swt-labs releases a new version. The example uses 2.1.33.
    PATH="/bin:$PATH" bats tests/<changed-area>.bats
    ```
 
-6. Push the branch to the fork.
+6. Push `main` to the fork. This push is the deployment.
 
    ```sh
-   git push -u fork sync/2.1.33
+   git push fork main
    ```
 
-7. Open a pull request against the fork's `main`.
+7. Read the CI run that the push starts. Accept a red run when every failing
+   case has a known name, such as the #8 guard cases while that ticket is open.
+   Fix any other failure on `main` before the next sync.
 
-   ```sh
-   gh pr create --repo michaelheichler/vibe-better-with-claude-code-vbw --base main --head michaelheichler:sync/2.1.33
-   ```
-
-8. Merge only when CI is green, and merge as a merge commit. Never squash and
-   never rebase.
-
-   ```sh
-   gh pr merge sync/2.1.33 --repo michaelheichler/vibe-better-with-claude-code-vbw --merge
-   ```
-
-9. Fetch the fork, update local `main`, then delete the branch locally and on the
-   fork.
-
-   ```sh
-   git fetch fork --prune
-   git switch main && git merge --ff-only fork/main
-   git branch -d sync/2.1.33
-   git push fork --delete sync/2.1.33
-   ```
+A feature branch follows the same shape. Create it from `main`, commit, merge it
+back into local `main` with `--no-ff`, push `main` to the fork, then delete the
+branch.
 
 If a conflict lands in a file the fork never edits, take upstream's copy without
 re-applying anything and run `bash tools/bump-version.sh --verify`. That check
@@ -130,14 +123,13 @@ prints `scope=full|some|none`, the test files to run, and a reason.
 - `.vbw/record.json`, `.vbw/spec.md` and a saved results folder that the record
   names at both commits need no test. If only these change, the scope is `none`.
 - Any other path, an unknown base, or a rewritten history means the full suite.
-  A sync pull request therefore runs the full suite.
+  A sync merge therefore runs the full suite.
 - On `some`, only shard 1 runs the changed test files and the other cells skip
   the suite step. On `none`, every cell skips it.
 
 The fork's `main` has no branch protection. The branch protection API returns
-404 for it, and the fork has no rulesets. The pull request plus green CI are
-therefore the fork's rule rather than an enforced setting. A person has to follow
-the merge step by hand.
+404 for it, and the fork has no rulesets. Nothing blocks a direct push to
+`fork/main`, so the rules above are a person's to keep by hand.
 
 ## Expected conflict hot spots
 
@@ -252,7 +244,10 @@ a release that spilled into the feature's files shows up here.
 | #6 | Mutation-survivor hand-off to the test author | Unset stays as today. A Dev result with survivors leads to one test author call per survivor's check file, then a Dev step re-runs the same break. A result without survivors adds no calls. The two-attempt block stays. `plugin/agents/dev.md` says to report survivors. |
 | #7 | Debugging hand-off to the test author | Unset stays as today. With the setting, the calls run diagnose, then the test author with the diagnosis, then the Debugger fix with the test's file and run command. A test author blocker stops before the fix, and the workflow returns it. `plugin/agents/debugger.md` has the section. |
 | #8 | File guard for the test-author hand-off | Unset answers as today. With the setting, the guard refuses a Write or Edit of a test path by `vbw:lead`, `vbw:dev`, or `vbw:debugger` with a `Next` line. The configured author may write a test path under a plan lease, and the guard refuses it outside the editable files under build and fix leases. A hook seam test pins the answer and the hot-path budget holds. `docs/guards.md` describes it. |
-| #9 | Fork release and live-probe handover | No code lands under this ticket. It closes when a pull request against the fork's `main` has green CI, the fork installs from its own marketplace, and the handover names the evidence level and a Not tested list. |
+| #9 | Fork release and live-probe handover | No code lands under this ticket. It closes when `main` lands on the fork with CI green, or red only for named known cases, the fork installs from its own marketplace, and the handover names the evidence level and a Not tested list. |
+
+#8 ships later than the others. Its guard cases stay red until that ticket lands,
+and a red CI that names them does not block the sync.
 
 Tickets #3 to #8 also carry seam tests that fail before the code. Ticket #3 uses
 the kernel command seam. Tickets #4 to #7 use the workflow seam. Ticket #8 uses the
@@ -284,9 +279,9 @@ nowhere in the tree today, so #3 to #8 are all still open work.
 - Whether `claude plugin marketplace add` accepts the bare `owner/repo` form. Its
   help says a URL, a path, or a GitHub repo. The help of
   `claude plugin install --marketplace` lists `owner/repo`, and nobody ran either.
-- Any CI run on the fork. The fork has Actions on, yet it has no workflow run and
-  no pull request, so nobody saw the green gate. The `ubuntu-26.04` runner label
-  comes from `ci.yml`. Nobody checked it against GitHub's runner list.
+- Any CI run on the fork. The fork has Actions on, yet it has no workflow run, so
+  nobody saw a CI result. The `ubuntu-26.04` runner label comes from `ci.yml`.
+  Nobody checked it against GitHub's runner list.
 - Any sync conflict. The hot spot list is a forecast.
 - A `git push` through the `fork` remote. The `gh` account holds ADMIN permission
   on the fork, but nobody pushed from this clone yet.

@@ -10,7 +10,7 @@ standard: what good output is. Every write to the plan of record goes through
 | Workflow | Started when | Agents | Ends with |
 |---|---|---|---|
 | `vbw:planning` | `vbw next` says `plan` | Architect (decide) → Architect (scope) → Lead | `needs_decisions` (up to 4 questions for the user, each with options, trade-offs and a recommendation; the router asks them, records the answers with `vbw decide`, and runs the workflow again with `decided: true` and the reply's `research`), or phases with goals and criteria, plans with tasks and checks in the record, test files written and failing, the Lead's own `choices` and the Architect's scope `notes`. Each stage hands the next what it verified in the code (`research`, `path:line — fact`): decide to scope, scope to the Lead with its `notes`, so no stage researches the same code again (#720) |
-| `vbw:building` | `build` (one wave: the ready plans, no two sharing a file) | one Dev for every plan (Docs for documentation plans), all at the same time; VBW sets no limit | each plan `done` (one commit per task, its checks green) or `blocked` with a reason |
+| `vbw:building` | `build` (one wave: the ready plans, no two sharing a file) | one Dev for every plan (Docs for documentation plans), all at the same time, with no limit set by VBW. When `test_author` names an agent, a plan whose mutation breaks stay green also gets one test author per check file, then a rerun of its Dev or Docs | each plan `done` (one commit per task, its checks green) or `blocked` with a reason |
 | `vbw:fixing` | `fix` (`detail.groups`: open fixes that share files, grouped) | one Dev for every group, all at the same time; after every Dev returns, one `vbw fix done` for every fix whose Dev reported done | each fix `fixed` (verified, committed) or its plan `blocked` |
 | `vbw:verifying` | `qa` (built phases not yet verified on the proven code) | one QA agent for every phase, all at the same time | each phase's verdict recorded (`vbw qa record`), its findings as fixes (`vbw qa finding`) |
 | `vbw:mapping` | `spec` or `plan` on existing code without `.vbw/map.md` | Scouts, one per angle, then one merge | the map, saved to `.vbw/map.md` by `vbw run end --map` in the map run's record commit; a test or lint result in it is a snapshot marked with its commit and date, and no advice in the map rests on one; every test or lint command in its Tests section carries one of two marks, `ran as of <short commit>, <date>: <what happened, how long it took>` when a scout ran it, or `Not run` when none did, and the router chooses the spec's `## Commands` from them (#733; pinned at L1 by wording checks, at L3 only by the `mapnotrun` scenario of `tools/l3-suite.sh` once it has run); its Tests section names, per test framework, the command that runs one test file (run once while mapping) and what a new test file needs, so the Lead does not work it out while planning (#721) |
@@ -408,6 +408,36 @@ VBW's own work: 0.4 of 1.2 min
 
 The Docs agent breaks the statements its documents deliver in the same way.
 What is broken at each tier: docs/rigor.md.
+
+### Mutation survivors with a test author
+
+When `test_author` names an agent, Dev and Docs still edit each break out right
+after `vbw mutate`, but they do not strengthen check files. A break that stayed
+green goes into the `survivors` list of their result, and they run neither
+`vbw plan done` nor `vbw plan block` for it. Without a test author, or when no
+break survives, the workflow makes no extra call.
+
+For each plan with survivors, the workflow groups them by check file and starts
+one test author per file, all at the same time, labelled `tests <plan> <file>`.
+The test author writes only that file. Its `red_run` is the check's own run on
+the unbroken code, where it should pass (exit 0). It does not show that the check
+catches the break.
+
+The workflow then reruns the plan's Dev or Docs once, labelled
+`dev (rerun <round>) <plan>` or `docs (rerun <round>) <plan>`. The rerun commits
+each strengthened file, repeats the same breaks with `vbw mutate`, edits each out
+again and runs `vbw plan done` once every break is red. The strengthened files
+wait for one approval.
+
+A break that is still green after the rerun goes through one more round of test
+author calls and a rerun. If one is still green after that, the workflow reports
+the plan `blocked`, and the second rerun runs `vbw plan block`.
+
+A hand-off fails when a survivor names no check file or no rule. It also fails when
+the test author stops, reports a blocker or reports no changed file. The rerun then
+skips the breaks of the failed files and runs `vbw plan block` with each reason as
+written (`not strengthened: <file>: <reason>`). No second round follows. If the
+rerun itself stops before reporting, the workflow reports the plan as `interrupted`.
 
 ## `vbw apply` and rules
 
@@ -888,6 +918,31 @@ Without `args.requirements`, or with an empty list, the workflow starts no
 agent and returns `status: "blocked"` with the summary "planning needs the
 requirements of this milestone ... and got none".
 
+## Planning with a test author
+
+When `test_author` names an agent, the `lead` call drafts the whole `vbw apply`
+document and returns one brief per check file. A brief lists the file's checks,
+the cases to write, the cases to edit or delete, and the test conventions. The
+Lead writes no test and does not apply.
+
+The workflow starts one test author per brief, all at the same time, labelled
+`tests <file>`. Then `lead (apply)` runs each check once with its own argv. It
+rejects a file when its check passes today, fails for the wrong reason or does not
+pin its rule. With no rejection, it self-reviews and applies the draft, adjusting
+it where the tests differ. The user approves the checks as before.
+
+The workflow returns a rejected file to its test author with the reason. The second
+`lead (apply)` judges only the files it returned. A second rejection blocks
+planning and names each file and reason (`tests <file>: rejected twice: <reason>`).
+That makes two `lead (apply)` calls at most, and the Lead applies nothing after a
+rejection.
+
+Some failures block planning at once, with no retry. A test author that returns
+nothing or reports a blocker gives `tests <file>: <text>`. A Lead that reports
+blockers, returns no draft or no brief list, gives a brief without a file, or
+gives two briefs for one file does the same. Without `test_author`, one `lead`
+call writes the checks and applies the plan.
+
 ## One test run per QA round
 
 A QA round does not run the project's test command once per agent. The proof
@@ -928,17 +983,36 @@ no deviation gets no such sentence.
 
 In a fix round (`vbw:fixing`) each Dev commits its fix and runs `vbw check` on its own fixes' checks. The Lead runs the round's `vbw fix done` once, after every Dev returns. They never run the project's test command or its quick command. The project's test command runs once, in the proof after the round. A fix for a failing test command runs only the failing tests it needs.
 
+### Regression tests for QA fixes
+
+When `test_author` names an agent, `vbw:fixing` calls it once for each group that
+holds an open QA fix, before that group's Dev. The label is `tests F1+F3` (the
+group's fix ids). The router passes `detail.qa_fixes` from `vbw next --json` as
+`args.qa_fixes` (docs/next.md). The test author writes and commits regression
+cases that fail for the finding, and reports the failing run in `red_run`. The Dev
+then fixes the code and does not write, edit or commit a test file. New or changed
+check files wait for one user approval before the proof.
+
+If the test author stops, reports a blocker, writes no case or does not show a
+case failing, the group's fixes stay open and no Dev runs for it. The workflow logs
+the reason and keeps it in the group's `test_author` result. Other groups run as
+before, and so does a group without a QA fix, where the Dev writes the regression
+test.
+
 ## Rigor
 
 The router passes `args.rigor` (the `rigor` key of `vbw next --json`, docs/next.md)
 to the building, verifying and fixing workflows. It maps each phase id to
 `{tier, agents, qa, models}` (docs/rigor.md).
 
-- `vbw:building`: each Dev runs on `rigor[phase].models.dev`, falling back to `args.models.dev`; a documentation plan's Docs agent runs on `args.models.docs`. `rigor[phase].tier` decides whether a Dev or Docs agent is told to do the mutation step (standard and deep; docs/rigor.md).
+- `vbw:building`: each Dev runs on `rigor[phase].models.dev`, falling back to `args.models.dev`. A documentation plan's Docs agent runs on `args.models.docs`. `rigor[phase].tier` decides whether a Dev or Docs agent is told to do the mutation step (standard and deep, docs/rigor.md).
 - `vbw:verifying`: each phase is verified at `rigor[phase].qa` (`quick`, `standard` or `deep`), falling back to `args.tier`, on `rigor[phase].models.qa`.
 - `vbw:fixing`: a fix has no phase of its own, so every Dev runs on the Dev model of the highest-tier phase in `args.rigor`.
 
 Without `args.rigor`, each workflow uses `args.models` and `args.tier` as before.
+
+A test author call, in any workflow, sets neither a model nor an effort. A
+mutation rerun keeps the model and build effort of the plan's own Dev or Docs call.
 
 ## Phase numbers
 
