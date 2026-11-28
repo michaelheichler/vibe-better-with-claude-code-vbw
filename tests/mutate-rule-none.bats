@@ -168,6 +168,34 @@ p1_1_status_beside_docs_plan_p1_2_of_r1_r2() {
   [[ "$stderr" == *"src/pay.sh"* && "$stderr" == *"P1.1"* ]] || { echo "$stderr"; false; }
 }
 
+r1_check_reads_pay_beside_p2_1_of_r2() {
+  printf 'cat src/pay.sh > /dev/null\n' > tests/notes.sh
+  git add -A && git commit -q -m "test(lab): the notes check reads the pay code"
+  edit_record '(.plans[] | select(.id == "P1.1")).status = "done"
+    | (.plans[] | select(.id == "P1.2")) |= (.role = "docs" | .reqs = ["R1"] | .files = ["docs/decisions.md"])
+    | .phases += [{id: "P2", title: "Pay", reqs: ["R2"], goal: "g", criteria: ["c"], tier: "standard", milestone: .milestone.id}]
+    | .plans += [{id: "P2.1", phase: "P2", title: "Pay again", reqs: ["R2"], files: ["src/pay.sh"], after: [], role: "dev", tasks: ["pay"], status: "'"$1"'"}]'
+  "$VBW" approve > /dev/null
+}
+
+# Principle: Make the test fail first. Break the production code on purpose and watch the test go red.
+@test "T10: a rule --none is refused when an unfinished plan of another requirement owns a file the check reads, nothing written, stderr names the file and that plan" {
+  local sum
+  r1_check_reads_pay_beside_p2_1_of_r2 planned
+  sum=$(record_sum)
+  run --separate-stderr "$VBW" mutate P1.2 R1.4 --none "only P1.1 builds src/pay.sh, and P1.1 is done" < /dev/null
+  refused "$sum" || { echo "$stderr"; return 1; }
+  [[ "$stderr" == *"src/pay.sh"* && "$stderr" == *"P2.1"* ]] || { echo "$stderr"; false; }
+}
+
+# Principle: Resistance to refactoring. The test stays green when you restructure the code without changing its behavior.
+@test "T10: the same rule --none is accepted once the plan of the other requirement that owns the read file is done too" {
+  r1_check_reads_pay_beside_p2_1_of_r2 done
+  run --separate-stderr "$VBW" mutate P1.2 R1.4 --none "every plan that builds src/pay.sh is done" < /dev/null
+  [ "$status" -eq 0 ] || { echo "$output"; echo "$stderr"; false; }
+  breaks P1.2 | jq -e 'length == 1 and .[0].rule == {req: "R1", k: 4}' || { breaks P1.2; false; }
+}
+
 @test "R203: a check that reads a plan file inside a submodule is refused the same way, naming the file by its project path" {
   git init -q "$TEST_ROOT/subsrc"
   printf 'measured\n' > "$TEST_ROOT/subsrc/measure.txt"
