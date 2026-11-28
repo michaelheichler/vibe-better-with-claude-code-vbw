@@ -29,8 +29,11 @@ responses() {
     '{"architect (scope)": $s, "lead": $l, "tests tests/a.bats": $a, "tests tests/b.bats": $b, "lead (apply)": $p, "close run": $k} + $x'
 }
 
+ROOT='{"root":"/proj"}'
+
 hand_off() {
-  node "$RUN" "$WF/planning.js" "$(args "$(jq -nc --arg t "$AUTHOR" '{test_author: $t}')")" "$(responses "$1")"
+  local x=${2:-'{}'}
+  node "$RUN" "$WF/planning.js" "$(args "$(jq -nc --arg t "$AUTHOR" --argjson x "$x" '{test_author: $t} + $x')")" "$(responses "$1")"
 }
 
 unset_run() {
@@ -63,8 +66,15 @@ unset_matches_no_key() {
   printf '%s' "$output" | jq -e --slurpfile k "$BATS_FILE_TMPDIR/no-key.json" '.calls == $k[0].calls' > /dev/null || { echo "$output"; false; }
 }
 
+rejected_path_retries() {
+  run hand_off "$(jq -nc --argjson r "$REJECT_A" --arg f "$1" --argjson p "$APPLY" '{"lead (apply)": {"$seq": [($r | .rejected[0].file = $f), $p]}}')" "$ROOT"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  holds '[.calls[] | select(.opts.label == "tests tests/a.bats")][1].prompt | contains("the case passes today")'
+  holds '.result.status == "planned"'
+}
+
 malformed_first_answer_blocks() {
-  run hand_off "$(jq -nc --argjson l "$1" '{lead: $l}')"
+  run hand_off "$(jq -nc --argjson l "$1" '{lead: $l}')" ${2+"$2"}
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   blocked_and_closed
   holds '[.calls[] | select((.opts.label | startswith("tests ")) or .opts.label == "lead (apply)")] | length == 0'
@@ -218,4 +228,36 @@ malformed_first_answer_blocks() {
   run hand_off "$(jq -nc --argjson a "$TA_A" '{"tests tests/a.bats": ($a + {refused: ["vbw: apply refused\nNext: vbw show phase P1"]})}')"
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   holds '.result.refused == [{"by": "tests tests/a.bats", "text": "vbw: apply refused\nNext: vbw show phase P1"}]'
+}
+
+# Principle: Use a parameterized test for several inputs.
+@test "a rejection that names its file by the absolute path under the project sends that file back, then the plan applies" {
+  rejected_path_retries "/proj/tests/a.bats"
+}
+
+# Principle: Use a parameterized test for several inputs.
+@test "a rejection that names its file with a leading ./ sends that file back, then the plan applies" {
+  rejected_path_retries "./tests/a.bats"
+}
+
+# Principle: Write an integration test for each happy path through a controller, plus each edge case that no unit test reaches.
+@test "a rejection of a file outside the project folder blocks the run and names that path" {
+  run hand_off "$(jq -nc --argjson r "$REJECT_A" '{"lead (apply)": ($r | .rejected[0].file = "/elsewhere/tests/a.bats")}')" "$ROOT"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  blocked_and_closed
+  holds '.result.blockers | any(contains("/elsewhere/tests/a.bats"))'
+}
+
+# Principle: Use a parameterized test for several inputs.
+@test "an absolute brief and a relative brief for one file block the run before any test author runs, naming the file" {
+  malformed_first_answer_blocks "$(jq -nc --argjson l "$LEAD1" --argjson a "$BRIEF_A" '$l + {briefs: [($a | .file = "/proj/tests/a.bats"), $a]}')" "$ROOT"
+  holds '.result.blockers | any(contains("tests/a.bats"))'
+}
+
+# Principle: Confirm that no other calls happened.
+@test "a brief that names its file by the absolute path under the project reaches the test author under the project path" {
+  run hand_off "$(jq -nc --argjson l "$LEAD1" --argjson a "$BRIEF_A" --argjson b "$BRIEF_B" '{lead: ($l + {briefs: [($a | .file = "/proj/tests/a.bats"), $b]})}')" "$ROOT"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  holds '[.calls[].opts.label] == ["architect (scope)", "lead", "tests tests/a.bats", "tests tests/b.bats", "lead (apply)", "close run"]'
+  holds '.result.status == "planned"'
 }

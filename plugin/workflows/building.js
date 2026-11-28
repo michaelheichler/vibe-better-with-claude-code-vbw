@@ -16,6 +16,12 @@ const REFUSED = {
 // The project folder (args.root: vbw next --json or vbw root). A session started in a subfolder
 // starts its agents there, so each agent is told where the project's paths are.
 const projectRoot = (args && typeof args === 'object' && typeof args.root === 'string' && args.root) || ''
+const rootSlash = projectRoot.replace(/\/+$/, '') + '/'
+const projectPath = f => {
+  if (typeof f !== 'string') return f
+  const p = f.trim().replace(/^(\.\/)+/, '')
+  return projectRoot && p.startsWith(rootSlash) ? p.slice(rootSlash.length) : p
+}
 const where = projectRoot ? `\n\nThe project folder is ${projectRoot}. Every path VBW names (plan and check files, .vbw/...) is relative to it, whatever folder you start in: give file tools and shell redirects absolute paths under it, and run other shell commands from it (cd "${projectRoot}" && ...).` : ''
 const refused = []
 const ask = async (prompt, o) => {
@@ -181,7 +187,8 @@ const handOffRound = async (id, survivors) => {
   const byFile = new Map()
   const failures = []
   for (const entry of survivors) {
-    const { rule, check_file: file } = entry || {}
+    const { rule, check_file } = entry || {}
+    const file = projectPath(check_file)
     if (typeof file !== 'string' || !file.trim()) {
       failures.push(`not strengthened: (no check file): survivor ${rule || '(unknown rule)'} names no check file`)
     } else if (typeof rule !== 'string' || !rule.trim()) {

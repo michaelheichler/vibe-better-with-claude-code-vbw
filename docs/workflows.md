@@ -419,9 +419,11 @@ break survives, the workflow makes no extra call.
 
 For each plan with survivors, the workflow groups them by check file and starts
 one test author per file, all at the same time, labelled `tests <plan> <file>`.
-The test author writes only that file. Its `red_run` is the check's own run on
-the unbroken code, where it should pass (exit 0). It does not show that the check
-catches the break.
+It reads each check file as a path inside the project folder. An absolute path
+under `args.root`, a leading `./` and the relative path group as one file under
+its relative path. The test author writes only that file. Its `red_run` is the
+check's own run on the unbroken code, where it should pass (exit 0). It does not
+show that the check catches the break.
 
 The workflow then reruns the plan's Dev or Docs once, labelled
 `dev (rerun <round>) <plan>` or `docs (rerun <round>) <plan>`. The rerun commits
@@ -943,6 +945,13 @@ nothing or reports a blocker gives `tests <file>: <text>`. A Lead that reports
 blockers, returns no draft or no brief list, gives a brief without a file, or
 gives two briefs for one file does the same. Without `test_author`, one `lead`
 call writes the checks and applies the plan.
+
+The workflow reads each brief file and each rejected file as a path inside the
+project folder (`args.root`). An absolute path under that folder and a path with a
+leading `./` name the same file as the relative path, so `<root>/tests/a.bats`,
+`./tests/a.bats` and `tests/a.bats` are one file, labelled `tests tests/a.bats`.
+A path outside the folder stays as given, and a rejection of it blocks planning
+(`tests <file>: rejected outside this round: <reason>`).
 
 ## One test run per QA round
 

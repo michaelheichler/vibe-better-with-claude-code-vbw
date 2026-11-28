@@ -20,6 +20,12 @@ const REFUSED = {
 // The project folder (args.root: vbw next --json or vbw root). A session started in a subfolder
 // starts its agents there, so each agent is told where the project's paths are.
 const projectRoot = (args && typeof args === 'object' && typeof args.root === 'string' && args.root) || ''
+const rootSlash = projectRoot.replace(/\/+$/, '') + '/'
+const projectPath = f => {
+  if (typeof f !== 'string') return f
+  const p = f.trim().replace(/^(\.\/)+/, '')
+  return projectRoot && p.startsWith(rootSlash) ? p.slice(rootSlash.length) : p
+}
 const where = projectRoot ? `\n\nThe project folder is ${projectRoot}. Every path VBW names (plan and check files, .vbw/...) is relative to it, whatever folder you start in: give file tools and shell redirects absolute paths under it, and run other shell commands from it (cd "${projectRoot}" && ...).` : ''
 const refused = []
 const ask = async (prompt, o) => {
@@ -226,17 +232,20 @@ const handOff = async (planContext, testAuthor) => {
   }
   if (!Array.isArray(plan.briefs)) return handoffBlocked(['the Lead returned no list of test briefs'])
 
+  const briefs = []
   const byFile = new Map()
-  for (const brief of plan.briefs) {
-    const file = brief?.file
-    if (typeof file !== 'string' || !file.trim()) return handoffBlocked(['a test brief has no file'])
+  for (const given of plan.briefs) {
+    const file = projectPath(given?.file)
+    if (typeof file !== 'string' || !file) return handoffBlocked(['a test brief has no file'])
     if (byFile.has(file)) return handoffBlocked([`tests ${file}: the Lead returned more than one brief`])
+    const brief = { ...given, file }
     byFile.set(file, brief)
+    briefs.push(brief)
   }
 
   const results = Object.create(null)
   let retry = []
-  let pending = plan.briefs.map(brief => ({ brief }))
+  let pending = briefs.map(brief => ({ brief }))
   for (let round = 0; round < 2; round++) {
     const answers = pending.length ? await writeChecks(pending, testAuthor) : []
     const blockers = pending.flatMap(({ brief }, i) => {
@@ -248,20 +257,21 @@ const handOff = async (planContext, testAuthor) => {
     if (blockers.length) return handoffBlocked(blockers)
 
     const retryNote = retry.length ? ` This is the last round. Judge only these files sent back, with the earlier reasons shown here: ${JSON.stringify(retry)}. The other files stand as accepted.` : ''
-    const payload = { draft: plan.draft, briefs: plan.briefs, results, choices: plan.choices || [] }
+    const payload = { draft: plan.draft, briefs, results, choices: plan.choices || [] }
     const applied = await ask(`Review the test hand-off.${retryNote} Run each check under review once with its own argv, not a suite command. Reject a file if a check passes today, fails for the wrong reason or does not pin its rule. Return each rejected file and reason with applied false, and change nothing. Never run vbw apply while any file is rejected. Otherwise self-review and apply the draft, adjusting it where the accepted tests differ. Do not edit check files.${planContext}\n\nHand-off data:\n${JSON.stringify(payload)}`,
       opts('lead', 'plan', { schema: PLAN_APPLY, label: 'lead (apply)', phase: 'Plan' }))
     if (!applied?.rejected?.length) return applied
 
+    const rejected = applied.rejected.map(({ file, reason }) => ({ file: projectPath(file), reason }))
     const judged = new Set(pending.map(({ brief }) => brief.file))
-    const invalid = applied.rejected.filter(({ file }) => !judged.has(file))
+    const invalid = rejected.filter(({ file }) => !judged.has(file))
     if (invalid.length) {
       return handoffBlocked(invalid.map(({ file, reason }) => `tests ${file}: rejected outside this round: ${reason}`))
     }
     if (round === 1) {
-      return handoffBlocked(applied.rejected.map(({ file, reason }) => `tests ${file}: rejected twice: ${reason}`))
+      return handoffBlocked(rejected.map(({ file, reason }) => `tests ${file}: rejected twice: ${reason}`))
     }
-    const reasons = new Map(applied.rejected.map(({ file, reason }) => [file, reason]))
+    const reasons = new Map(rejected.map(({ file, reason }) => [file, reason]))
     retry = [...reasons].map(([file, reason]) => ({ file, reason }))
     pending = retry.map(({ file, reason }) => ({ brief: byFile.get(file), reason }))
   }

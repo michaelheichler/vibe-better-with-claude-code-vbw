@@ -115,6 +115,18 @@ set_args() { jq -nc --arg t "$TA" --argjson x "$1" '{test_author: $t} + $x'; }
     and ([.calls[] | select(.opts.label | startswith("tests "))][0].prompt | contains("R1.1") and contains("R1.2"))' || { echo "$output"; false; }
 }
 
+# Principle: Confirm that no other calls happened.
+@test "set: survivors naming one check file by its absolute and its relative path lead to one test author call naming both rules" {
+  local s2
+  s2=$(jq -nc --argjson s "$S1" '($s | .[0].check_file = "/proj/tests/c1.sh") + [{"rule":"R1.2","break":"skip the fee","files":["src/pay.sh"],"check_file":"tests/c1.sh"}]')
+  run build "$(set_args '{"root":"/proj"}')" "$(jq -nc --argjson d "$(dev_says "$s2" first)" --argjson t "$TAOK" --argjson e "$(dev_says '[]' second)" \
+    '{"dev P1.1": $d, "tests P1.1 tests/c1.sh": $t, "dev (rerun 1) P1.1": $e}')"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  printf '%s' "$output" | jq -e '
+    ([.calls[].opts.label | select(startswith("tests "))] == ["tests P1.1 tests/c1.sh"])
+    and ([.calls[] | select(.opts.label | startswith("tests "))][0].prompt | contains("R1.1") and contains("R1.2"))' || { echo "$output"; false; }
+}
+
 # Principle: Write an integration test for each happy path through a controller, plus each edge case that no unit test reaches.
 @test "set: a break still green after the first rerun gets a second round and ends done when it turns red" {
   run build "$(set_args '{}')" "$(jq -nc --argjson d "$(dev_says "$S1" first)" --argjson t "$TAOK" --argjson e "$(dev_says "$S1" second)" --argjson f "$(dev_says '[]' third)" \
