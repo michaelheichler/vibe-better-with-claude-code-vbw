@@ -3,9 +3,10 @@ load helper
 
 setup_file() {
   export HOME="$BATS_FILE_TMPDIR/home"
-  export COPY="$BATS_FILE_TMPDIR/fork copy"
-  mkdir -p "$HOME" "$COPY/tools" "$COPY/plugin/.claude-plugin" "$COPY/.claude-plugin" "$BATS_FILE_TMPDIR/templates"
-  cp "$REPO_ROOT/tools/bump-version.sh" "$COPY/tools/"
+  export TEMPLATE="$BATS_FILE_TMPDIR/fork copy"
+  mkdir -p "$HOME" "$TEMPLATE/tools" "$TEMPLATE/plugin/.claude-plugin" "$TEMPLATE/.claude-plugin" "$BATS_FILE_TMPDIR/templates"
+  cp "$REPO_ROOT/tools/bump-version.sh" "$TEMPLATE/tools/"
+  cp "$REPO_ROOT/tools/fork-version.sh" "$TEMPLATE/tools/fork-version.sh"
   cp "$REPO_ROOT/plugin/.claude-plugin/plugin.json" "$BATS_FILE_TMPDIR/templates/plugin.json"
   cp "$REPO_ROOT/.claude-plugin/marketplace.json" "$BATS_FILE_TMPDIR/templates/claude-marketplace.json"
   cp "$REPO_ROOT/marketplace.json" "$BATS_FILE_TMPDIR/templates/marketplace.json"
@@ -20,8 +21,9 @@ setup_file() {
 }
 
 setup() {
+  COPY="$BATS_TEST_TMPDIR/fork copy"
+  cp -R "$TEMPLATE" "$COPY"
   cd "$COPY" || return 1
-  cp "$REPO_ROOT/tools/fork-version.sh" "$COPY/tools/fork-version.sh"
 }
 
 seed() {
