@@ -77,6 +77,22 @@ guard_agrees_with_kernel() {
   [ $((guard == 0)) -eq $((status == 0)) ] || { echo "for '$1' the guard's jq exits $guard and the kernel exits $status: $output"; false; }
 }
 
+homeless_call() {
+  (
+    export CLAUDE_CONFIG_DIR=
+    unset "$@"
+    call vbw:lead Write tests/x.test.js
+  )
+}
+
+homeless_clone_author_denies() {
+  plan_run
+  author_set
+  run homeless_call "$@"
+  denied
+  names "$AUTHOR"
+}
+
 unset_author_answers_nothing() {
   plan_run
   settings_raw "$1"
@@ -328,4 +344,14 @@ unset_author_answers_nothing() {
 # Principle: Use a parameterized test for several inputs.
 @test "the guard and the kernel agree on an empty value" {
   guard_agrees_with_kernel ""
+}
+
+# Principle: Use a parameterized test for several inputs.
+@test "with no home and an empty CLAUDE_CONFIG_DIR, a clone test author still refuses the Lead a test-file write under a plan run" {
+  homeless_clone_author_denies HOME
+}
+
+# Principle: Use a parameterized test for several inputs.
+@test "with no home and no CLAUDE_CONFIG_DIR, a clone test author still refuses the Lead a test-file write under a plan run" {
+  homeless_clone_author_denies HOME CLAUDE_CONFIG_DIR
 }

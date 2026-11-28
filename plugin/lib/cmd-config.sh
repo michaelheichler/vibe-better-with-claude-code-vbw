@@ -223,7 +223,7 @@ config_list() {
   printf 'sound: %s\n' "$(config_sound_value)"
   local layer path raw=/dev/null
   layer=$(vbw_tests_layer)
-  path=$(vbw_user_defaults_file)
+  path=$(vbw_user_defaults_file) || path=""
   [ -f "$path" ] || path=""
   [ -z "$path" ] || [ ! -r "$path" ] || raw=$path
   record_read | jq -r --argjson p "$VBW_PROFILES" --argjson t "$layer" --rawfile ud "$raw" --arg udf "$path" "$(cat "$VBW_LIB/defaults.jq")"'.settings as $s
@@ -240,7 +240,7 @@ config_list() {
 }
 
 config_user_set() {
-  local key="$1" value="$2" map="" role="" filter
+  local key="$1" value="$2" map="" role="" filter file
   case "$key" in
     model.architect | model.lead | model.dev | model.qa | model.scout | model.debugger | model.docs | model.tests)
       map=models role=${key#model.}
@@ -265,13 +265,18 @@ config_user_set() {
   elif [ "$key" = test_author ]; then filter='.test_author = $v'
   elif [ "$value" = default ]; then filter='.[$m] |= del(.[$r]) | if (.[$m] // {}) == {} then del(.[$m]) else . end'
   else filter='.[$m] = ((.[$m] // {}) + {($r): $v})'; fi
-  vbw_settings_file_update "$(vbw_user_defaults_file)" "your user defaults" "$filter" --arg m "$map" --arg r "$role" --arg v "$value"
-  printf '%s = %s (user defaults: %s)\n' "$key" "$value" "$(vbw_user_defaults_file)"
+  file=$(vbw_user_defaults_file) \
+    || vbw_usage_error "vbw config set --user has no Claude config folder to keep the user defaults in: set CLAUDE_CONFIG_DIR or HOME"
+  vbw_settings_file_update "$file" "your user defaults" "$filter" --arg m "$map" --arg r "$role" --arg v "$value"
+  printf '%s = %s (user defaults: %s)\n' "$key" "$value" "$file"
 }
 
 config_user_list() {
   local file raw=/dev/null
-  file=$(vbw_user_defaults_file)
+  if ! file=$(vbw_user_defaults_file); then
+    printf 'user defaults: none (no Claude config folder, as neither CLAUDE_CONFIG_DIR nor HOME is set)\n'
+    return 0
+  fi
   if [ ! -f "$file" ]; then
     printf 'user defaults: none (%s does not exist yet, and vbw config set --user KEY VALUE makes it)\n' "$file"
     return 0

@@ -1157,6 +1157,9 @@ the same keys as the project's settings, plus the test author:
   Haiku model, an effort is one of the five levels, and `test_author` refuses
   the `vbw:` prefix and a bare `none`. Any other key is refused with exit 2 and
   nothing is written. A folder VBW cannot write stops with exit 1 naming it.
+  With neither `CLAUDE_CONFIG_DIR` nor `HOME` set there is no config folder,
+  so VBW refuses the command with exit 2 and writes nothing, and every reader
+  uses the profile and project values without a word on stderr.
 - `vbw config --user` prints the file's path and its entries.
 - The order is profile, then user, then project, for models and efforts. A
   project's `vbw config set model.dev default` removes only the project's value,

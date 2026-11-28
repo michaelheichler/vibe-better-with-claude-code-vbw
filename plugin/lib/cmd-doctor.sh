@@ -153,9 +153,10 @@ doctor_updates() {
       none) listed=1 ;;
     esac
   done
-  f="${CLAUDE_CODE_PLUGIN_CACHE_DIR:-$(vbw_claude_dir)/plugins}/known_marketplaces.json"
-  if [ -f "$f" ]; then
-    v=$(jq -r --arg m "$VBW_MARKETPLACE" 'if type == "object" and (.[$m] | type) == "object" then (.[$m].autoUpdate | if type == "boolean" then tostring else "none" end) else "absent" end' "$f" 2> /dev/null) || v=absent
+  f=${CLAUDE_CODE_PLUGIN_CACHE_DIR:-}
+  if [ -z "$f" ] && f=$(vbw_claude_dir); then f="$f/plugins"; fi
+  if [ -n "$f" ] && [ -f "$f/known_marketplaces.json" ]; then
+    v=$(jq -r --arg m "$VBW_MARKETPLACE" 'if type == "object" and (.[$m] | type) == "object" then (.[$m].autoUpdate | if type == "boolean" then tostring else "none" end) else "absent" end' "$f/known_marketplaces.json" 2> /dev/null) || v=absent
     case "$v" in
       true | false) [ -n "$state" ] || state=$v; listed=1 ;;
       none) listed=1 ;;
@@ -182,7 +183,11 @@ doctor_updates() {
 
 doctor_sessions() {
   local dir n
-  dir="$(vbw_claude_dir)/sessions"
+  if ! dir=$(vbw_claude_dir); then
+    doctor_line info "session names: no Claude config folder holds Claude Code's list of chats, as neither CLAUDE_CONFIG_DIR nor HOME is set: run holders are shown by their id"
+    return 0
+  fi
+  dir="$dir/sessions"
   if [ -d "$dir" ] && [ -r "$dir" ]; then
     n=$(sessions_registry | jq 'length' 2> /dev/null || echo 0)
     doctor_line ok "session names: Claude Code's list of chats ($dir) is readable, $n entries"
@@ -194,7 +199,10 @@ doctor_sessions() {
 # Only doctor and vbw config report a damaged user defaults file, because every other reader drops the bad entries quietly.
 doctor_user_defaults() {
   local file kind text out
-  file=$(vbw_user_defaults_file)
+  if ! file=$(vbw_user_defaults_file); then
+    doctor_line info "user defaults: none (no Claude config folder, as neither CLAUDE_CONFIG_DIR nor HOME is set)"
+    return 0
+  fi
   if [ ! -f "$file" ]; then
     doctor_line info "user defaults: none ($file does not exist, and vbw config set --user KEY VALUE makes it)"
     return 0

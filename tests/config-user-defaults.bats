@@ -100,6 +100,16 @@ damaged_set_refused() {
   cmp "$DEFAULTS" "$TEST_ROOT/before.json"
 }
 
+homeless_run() {
+  run --separate-stderr env -u HOME CLAUDE_CONFIG_DIR= "$VBW" "$@" < /dev/null
+}
+
+homeless_reads_as_profile() {
+  homeless_run "$1" "$2"
+  [ "$status" -eq 0 ] && [ -z "$stderr" ] || { echo "exit $status, stderr: $stderr"; false; }
+  printf '%s' "$output" | jq -e --slurpfile p "$PROFILES" --slurpfile e "$EFFORTS" "$3" > /dev/null || { echo "stdout: $output"; false; }
+}
+
 doctor_warning_names_defaults() {
   printf '%s\n' "$output" | awk -v p="$DEFAULTS" 'w && /^    fix: / && index($0, p) { f = 1 } { w = 0 } /^! / { w = 1; if (index($0, p)) f = 1 } END { exit !f }'
 }
@@ -456,4 +466,21 @@ doctor_warns_about() {
 @test "set --user test_author works outside a VBW project and outside git" {
   cd "$PLAIN"
   user_accepts test_author "$AUTHOR" '.test_author == "adw-light:adw-test-writer"'
+}
+
+# Principle: Use a parameterized test for several inputs.
+@test "with no home and an empty CLAUDE_CONFIG_DIR, config models exits 0 cleanly and prints the profile's map" {
+  homeless_reads_as_profile config models '. == $p[0].balanced'
+}
+
+# Principle: Use a parameterized test for several inputs.
+@test "with no home and an empty CLAUDE_CONFIG_DIR, next --json exits 0 cleanly with the profile's efforts" {
+  homeless_reads_as_profile next --json '.effort == $e[0].balanced'
+}
+
+# Principle: The test fails when a real bug enters the code it exercises.
+@test "with no home and no CLAUDE_CONFIG_DIR, set --user is refused and writes no defaults file" {
+  run --separate-stderr env -u HOME -u CLAUDE_CONFIG_DIR "$VBW" config set --user model.dev opus < /dev/null
+  [ "$status" -eq 2 ] && [ -z "$output" ] || { echo "exit $status, stdout: $output, stderr: $stderr"; false; }
+  [ -z "$(find "$TEST_ROOT" -name defaults.json)" ] || { find "$TEST_ROOT" -name defaults.json; false; }
 }
