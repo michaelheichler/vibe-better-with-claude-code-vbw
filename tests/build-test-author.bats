@@ -244,3 +244,13 @@ aliased_survivors_share_one_call() {
     and ([.result.results[0].notes[] | select(contains($n))] | length > 0)
     and (.result.results[0].status == "done")' || { echo "$output"; false; }
 }
+
+# Principle: Act, then check the state of the system under test or its collaborators through the public API.
+@test "set: test author notes stay in the plan notes when the rerun stops without reporting" {
+  local n='helper lint finding'
+  run build "$(set_args '{}')" "$(jq -nc --argjson d "$(dev_says "$S1" first)" --argjson t "$TAOK" --arg n "$n" \
+    '{"dev P1.1": $d, "tests P1.1 tests/c1.sh": ($t | .notes = [$n])}')"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  printf '%s' "$output" | jq -e --arg n "$n" '.result.results[0]
+    | .status == "interrupted" and any(.notes[]; contains($n))' || { echo "$output"; false; }
+}

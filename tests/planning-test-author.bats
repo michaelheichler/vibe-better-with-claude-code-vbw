@@ -330,3 +330,12 @@ author_schema() {
     and any(.logs[]; contains("tests/a.bats") and contains($n))
     and .result.status == "planned"' > /dev/null || { echo "$output"; false; }
 }
+
+# Principle: Act, then check the state of the system under test or its collaborators through the public API.
+@test "a test author note from the first round reaches the final lead (apply) hand-off after the file is sent back and rewritten" {
+  run hand_off "$(jq -nc --argjson a "$TA_A" --arg n "$NOTE" --argjson r "$REJECT_A" --argjson p "$APPLY" \
+    '{"tests tests/a.bats": {"$seq": [($a + {notes: [$n]}), $a]}, "lead (apply)": {"$seq": [$r, $p]}}')"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  printf '%s' "$output" | jq -e --arg n "$NOTE" '([.calls[] | select(.opts.label == "lead (apply)")][1].prompt | contains($n))
+    and .result.status == "planned"' > /dev/null || { echo "$output"; false; }
+}

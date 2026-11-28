@@ -220,3 +220,12 @@ qa_fix_next() {
     and .result.results[0].test_author.notes == [$n]
     and any(.logs[]; contains($n))' || { echo "$output"; false; }
 }
+
+# Principle: Act, then check the state of the system under test or its collaborators through the public API.
+@test "red: a Dev that stops before reporting after the hand-off leaves the result holding the test author's hand-off and notes" {
+  local n='helper lint finding'
+  run wf "$(with_author)" "$(responses "$(jq -nc --argjson ta "$TA" --arg n "$n" '{"tests F1": ($ta + {notes: [$n]}), "F1": null}')")"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  printf '%s' "$output" | jq -e --arg n "$n" --arg t "$T" '.result.results[0]
+    | .status == "interrupted" and .test_author.by == $t and .test_author.notes == [$n]' || { echo "$output"; false; }
+}

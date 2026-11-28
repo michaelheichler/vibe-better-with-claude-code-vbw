@@ -88,8 +88,16 @@ const FIX_RESULT = {
 }
 
 // TEST_BLOCKERS and TEST_NOTES match the other three workflows word for word because every test author follows one definition (docs/workflows.md).
-const TEST_BLOCKERS = 'Only what stops this task. A write or deletion this task needs that a guard or vbw refused, with its reason copied. Or a check you could not start at all: its command is missing, or it exits before any test runs. Never a failing run, never the limit of one run, never a finding about a file outside this task. [] when none.'
-const TEST_NOTES = 'Findings outside this task: tool reports about other files, such as lint or clean-code findings in imported helpers, and checks you would have run beyond the one allowed. [] when none.'
+const TEST_BLOCKERS = {
+  type: 'array',
+  description: 'Only what stops this task. A write or deletion this task needs that a guard or vbw refused, with its reason copied. Or a check you could not start at all: its command is missing, or it exits before any test runs. Never a failing run, never the limit of one run, never a finding about a file outside this task. [] when none.',
+  items: { type: 'string' },
+}
+const TEST_NOTES = {
+  type: 'array',
+  description: 'Findings outside this task: tool reports about other files, such as lint or clean-code findings in imported helpers, and checks you would have run beyond the one allowed. [] when none.',
+  items: { type: 'string' },
+}
 const TEST_RESULT = {
   type: 'object',
   required: ['files', 'cases', 'not_written', 'red_run', 'blockers', 'notes', 'refused'],
@@ -103,8 +111,8 @@ const TEST_RESULT = {
     red_run: { type: 'object', required: ['command', 'exit', 'tail'],
       description: 'The run of the focused test command you authored: the real command, exit code and output tail. The Dev has not fixed the code yet, so a good run fails for the finding, not for a setup error.',
       properties: { command: { type: 'string' }, exit: { type: 'integer' }, tail: { type: 'string' } } },
-    blockers: { type: 'array', description: TEST_BLOCKERS, items: { type: 'string' } },
-    notes: { type: 'array', description: TEST_NOTES, items: { type: 'string' } },
+    blockers: TEST_BLOCKERS,
+    notes: TEST_NOTES,
   },
 }
 const notesOf = result => Array.isArray(result?.notes) ? result.notes.filter(note => typeof note === 'string' && note.trim()) : []
@@ -205,7 +213,8 @@ const runGroup = async ids => {
   const { files, cases, red_run } = authored
   const handoff = { by: testAuthor, files, cases, red_run, notes }
   const dev = await devAsk(ids, handoff)
-  return dev && Object.assign({}, dev, { test_author: handoff })
+  if (!dev) return { status: 'interrupted', summary: 'the Dev stopped before reporting', notes: [], test_author: handoff }
+  return Object.assign({}, dev, { test_author: handoff })
 }
 const results = await pipeline(groups, runGroup)
 

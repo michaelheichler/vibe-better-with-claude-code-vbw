@@ -985,6 +985,12 @@ Each workflow keeps the notes where the next reader sees them.
 | `vbw:fixing` | in the group's `test_author` result as `notes`, and in the log as `tests F1+F3: <note>` |
 | `vbw:investigating` | in the returned `regression` result, and in the log as `tests regression: <note>` |
 
+Notes outlast a retry and a stopped agent. A planning file sent back keeps the
+notes of every round, while its latest cases and run replace the earlier ones.
+When a building rerun or a fixing Dev stops before reporting, the result reads
+`interrupted` and still holds the notes, in the plan's `notes` for building and
+in the group's `test_author` for fixing.
+
 ## One test run per QA round
 
 A QA round does not run the project's test command once per agent. The proof
