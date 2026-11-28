@@ -16,11 +16,20 @@ const REFUSED = {
 // The project folder (args.root: vbw next --json or vbw root). A session started in a subfolder
 // starts its agents there, so each agent is told where the project's paths are.
 const projectRoot = (args && typeof args === 'object' && typeof args.root === 'string' && args.root) || ''
-const rootSlash = projectRoot.replace(/\/+$/, '') + '/'
+const pathSegments = (base, path) => {
+  const out = [...base]
+  for (const s of path.split('/')) {
+    if (s === '..') { if (!out.length) return null; out.pop() } else if (s && s !== '.') out.push(s)
+  }
+  return out
+}
+const rootSegments = pathSegments([], projectRoot) || []
 const projectPath = f => {
   if (typeof f !== 'string') return f
-  const p = f.trim()
-  return (projectRoot && p.startsWith(rootSlash) ? p.slice(rootSlash.length) : p).replace(/^(\.\/)+/, '')
+  const given = f.trim()
+  const resolved = pathSegments(given.startsWith('/') ? [] : rootSegments, given)
+  const inside = resolved && (projectRoot || !given.startsWith('/')) && rootSegments.every((s, i) => resolved[i] === s)
+  return inside ? resolved.slice(rootSegments.length).join('/') : given
 }
 const where = projectRoot ? `\n\nThe project folder is ${projectRoot}. Every path VBW names (plan and check files, .vbw/...) is relative to it, whatever folder you start in: give file tools and shell redirects absolute paths under it, and run other shell commands from it (cd "${projectRoot}" && ...).` : ''
 const refused = []

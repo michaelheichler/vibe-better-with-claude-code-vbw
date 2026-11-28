@@ -125,6 +125,11 @@ set_args() { jq -nc --arg t "$TA" --argjson x "$1" '{test_author: $t} + $x'; }
   aliased_survivors_share_one_call "/proj/./tests/c1.sh"
 }
 
+# Principle: Use a parameterized test for several inputs.
+@test "set: survivors naming one check file as /proj/tests/../tests/c1.sh and tests/c1.sh lead to one test author call naming both rules" {
+  aliased_survivors_share_one_call "/proj/tests/../tests/c1.sh"
+}
+
 aliased_survivors_share_one_call() {
   local s2
   s2=$(jq -nc --argjson s "$S1" --arg f "$1" '($s | .[0].check_file = $f) + [{"rule":"R1.2","break":"skip the fee","files":["src/pay.sh"],"check_file":"tests/c1.sh"}]')
