@@ -117,8 +117,17 @@ set_args() { jq -nc --arg t "$TA" --argjson x "$1" '{test_author: $t} + $x'; }
 
 # Principle: Confirm that no other calls happened.
 @test "set: survivors naming one check file by its absolute and its relative path lead to one test author call naming both rules" {
+  aliased_survivors_share_one_call "/proj/tests/c1.sh"
+}
+
+# Principle: Use a parameterized test for several inputs.
+@test "set: survivors naming one check file as /proj/./tests/c1.sh and tests/c1.sh lead to one test author call naming both rules" {
+  aliased_survivors_share_one_call "/proj/./tests/c1.sh"
+}
+
+aliased_survivors_share_one_call() {
   local s2
-  s2=$(jq -nc --argjson s "$S1" '($s | .[0].check_file = "/proj/tests/c1.sh") + [{"rule":"R1.2","break":"skip the fee","files":["src/pay.sh"],"check_file":"tests/c1.sh"}]')
+  s2=$(jq -nc --argjson s "$S1" --arg f "$1" '($s | .[0].check_file = $f) + [{"rule":"R1.2","break":"skip the fee","files":["src/pay.sh"],"check_file":"tests/c1.sh"}]')
   run build "$(set_args '{"root":"/proj"}')" "$(jq -nc --argjson d "$(dev_says "$s2" first)" --argjson t "$TAOK" --argjson e "$(dev_says '[]' second)" \
     '{"dev P1.1": $d, "tests P1.1 tests/c1.sh": $t, "dev (rerun 1) P1.1": $e}')"
   [ "$status" -eq 0 ] || { echo "$output"; false; }

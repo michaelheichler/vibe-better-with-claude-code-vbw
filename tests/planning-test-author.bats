@@ -67,10 +67,17 @@ unset_matches_no_key() {
 }
 
 rejected_path_retries() {
-  run hand_off "$(jq -nc --argjson r "$REJECT_A" --arg f "$1" --argjson p "$APPLY" '{"lead (apply)": {"$seq": [($r | .rejected[0].file = $f), $p]}}')" "$ROOT"
+  run hand_off "$(jq -nc --argjson r "$REJECT_A" --arg f "$1" --argjson p "$APPLY" '{"lead (apply)": {"$seq": [($r | .rejected[0].file = $f), $p]}}')" "${2:-$ROOT}"
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   holds '[.calls[] | select(.opts.label == "tests tests/a.bats")][1].prompt | contains("the case passes today")'
   holds '.result.status == "planned"'
+}
+
+rejected_outside_blocks() {
+  run hand_off "$(jq -nc --argjson r "$REJECT_A" --arg f "$1" '{"lead (apply)": ($r | .rejected[0].file = $f)}')" "$ROOT"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  blocked_and_closed
+  printf '%s' "$output" | jq -e --arg f "$1" '.result.blockers | any(contains($f))' > /dev/null || { echo "$output"; false; }
 }
 
 malformed_first_answer_blocks() {
@@ -242,15 +249,38 @@ malformed_first_answer_blocks() {
 
 # Principle: Write an integration test for each happy path through a controller, plus each edge case that no unit test reaches.
 @test "a rejection of a file outside the project folder blocks the run and names that path" {
-  run hand_off "$(jq -nc --argjson r "$REJECT_A" '{"lead (apply)": ($r | .rejected[0].file = "/elsewhere/tests/a.bats")}')" "$ROOT"
-  [ "$status" -eq 0 ] || { echo "$output"; false; }
-  blocked_and_closed
-  holds '.result.blockers | any(contains("/elsewhere/tests/a.bats"))'
+  rejected_outside_blocks "/elsewhere/tests/a.bats"
+}
+
+# Principle: Use a parameterized test for several inputs.
+@test "a rejection that names its file as /proj/./tests/a.bats sends that file back, then the plan applies" {
+  rejected_path_retries "/proj/./tests/a.bats"
+}
+
+# Principle: Use a parameterized test for several inputs.
+@test "a rejection that names its file with a repeated leading ././ sends that file back, then the plan applies" {
+  rejected_path_retries "././tests/a.bats"
+}
+
+# Principle: Use a parameterized test for several inputs.
+@test "a project root given with a trailing slash still turns the absolute path of a rejected file into its project path" {
+  rejected_path_retries "/proj/tests/a.bats" '{"root":"/proj/"}'
+}
+
+# Principle: Use a parameterized test for several inputs.
+@test "a rejection of a file in a sibling folder that shares the root as a prefix blocks the run and names that path" {
+  rejected_outside_blocks "/proj2/tests/a.bats"
 }
 
 # Principle: Use a parameterized test for several inputs.
 @test "an absolute brief and a relative brief for one file block the run before any test author runs, naming the file" {
   malformed_first_answer_blocks "$(jq -nc --argjson l "$LEAD1" --argjson a "$BRIEF_A" '$l + {briefs: [($a | .file = "/proj/tests/a.bats"), $a]}')" "$ROOT"
+  holds '.result.blockers | any(contains("tests/a.bats"))'
+}
+
+# Principle: Use a parameterized test for several inputs.
+@test "a brief naming /proj/./tests/a.bats beside a relative brief for that file blocks the run before any test author runs" {
+  malformed_first_answer_blocks "$(jq -nc --argjson l "$LEAD1" --argjson a "$BRIEF_A" '$l + {briefs: [($a | .file = "/proj/./tests/a.bats"), $a]}')" "$ROOT"
   holds '.result.blockers | any(contains("tests/a.bats"))'
 }
 

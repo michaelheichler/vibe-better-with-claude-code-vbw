@@ -421,7 +421,8 @@ For each plan with survivors, the workflow groups them by check file and starts
 one test author per file, all at the same time, labelled `tests <plan> <file>`.
 It reads each check file as a path inside the project folder. An absolute path
 under `args.root`, a leading `./` and the relative path group as one file under
-its relative path. The test author writes only that file. Its `red_run` is the
+its relative path. The workflow cuts the folder first and then every leading
+`./`, so `<root>/./tests/c1.sh` groups with `tests/c1.sh` too. The test author writes only that file. Its `red_run` is the
 check's own run on the unbroken code, where it should pass (exit 0). It does not
 show that the check catches the break.
 
@@ -947,10 +948,10 @@ gives two briefs for one file does the same. Without `test_author`, one `lead`
 call writes the checks and applies the plan.
 
 The workflow reads each brief file and each rejected file as a path inside the
-project folder (`args.root`). An absolute path under that folder and a path with a
-leading `./` name the same file as the relative path, so `<root>/tests/a.bats`,
-`./tests/a.bats` and `tests/a.bats` are one file, labelled `tests tests/a.bats`.
-A path outside the folder stays as given, and a rejection of it blocks planning
+project folder (`args.root`). It cuts the folder first and then every leading
+`./`, so `<root>/tests/a.bats`, `<root>/./tests/a.bats`, `././tests/a.bats` and
+`tests/a.bats` all name one file, labelled `tests tests/a.bats`. A path outside
+the folder stays as given. Its rejection blocks planning
 (`tests <file>: rejected outside this round: <reason>`).
 
 ## What a test author returns

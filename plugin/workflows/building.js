@@ -19,8 +19,8 @@ const projectRoot = (args && typeof args === 'object' && typeof args.root === 's
 const rootSlash = projectRoot.replace(/\/+$/, '') + '/'
 const projectPath = f => {
   if (typeof f !== 'string') return f
-  const p = f.trim().replace(/^(\.\/)+/, '')
-  return projectRoot && p.startsWith(rootSlash) ? p.slice(rootSlash.length) : p
+  const p = f.trim()
+  return (projectRoot && p.startsWith(rootSlash) ? p.slice(rootSlash.length) : p).replace(/^(\.\/)+/, '')
 }
 const where = projectRoot ? `\n\nThe project folder is ${projectRoot}. Every path VBW names (plan and check files, .vbw/...) is relative to it, whatever folder you start in: give file tools and shell redirects absolute paths under it, and run other shell commands from it (cd "${projectRoot}" && ...).` : ''
 const refused = []
