@@ -273,6 +273,26 @@ malformed_first_answer_blocks() {
 }
 
 # Principle: Use a parameterized test for several inputs.
+@test "a rejection that names its file as /proj/tests/../tests/a.bats sends that file back, then the plan applies" {
+  rejected_path_retries "/proj/tests/../tests/a.bats"
+}
+
+# Principle: Use a parameterized test for several inputs.
+@test "a rejection that names its file as tests/./a.bats sends that file back, then the plan applies" {
+  rejected_path_retries "tests/./a.bats"
+}
+
+# Principle: Use a parameterized test for several inputs.
+@test "a rejection of /proj/../outside/tests/a.bats, which climbs out of the project, blocks the run and names that path" {
+  rejected_outside_blocks "/proj/../outside/tests/a.bats"
+}
+
+# Principle: Use a parameterized test for several inputs.
+@test "a rejection of the relative path ../outside/a.bats, which climbs out of the project, blocks the run and names that path" {
+  rejected_outside_blocks "../outside/a.bats"
+}
+
+# Principle: Use a parameterized test for several inputs.
 @test "an absolute brief and a relative brief for one file block the run before any test author runs, naming the file" {
   malformed_first_answer_blocks "$(jq -nc --argjson l "$LEAD1" --argjson a "$BRIEF_A" '$l + {briefs: [($a | .file = "/proj/tests/a.bats"), $a]}')" "$ROOT"
   holds '.result.blockers | any(contains("tests/a.bats"))'
