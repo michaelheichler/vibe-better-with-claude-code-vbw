@@ -9,12 +9,14 @@
 # $registry ([{sessionId: name}] of Claude Code's list of chats, [{}] without one),
 # $deadpid (the pid of a proof note whose process is gone, or 0),
 # $legacy (a VBW 1 plan, not converted), $agents (the workflow agents working
-# now: [{role, label, model}]), $profiles ([lib/profiles.json]). Output: 4
+# now: [{role, label, model}]), $profiles ([lib/profiles.json]), $ud (the raw text of the user
+# defaults file, "" without one, read by lib/defaults.jq). Output: 4
 # lines; in a VBW project under Claude Code older than 2.1.287, 5 (the team or
 # its working agents on line 2); then, when $cc carries a cost, one last line of
 # compact JSON for the cost side file.
 
 include "holder" {search: "../lib"};
+include "defaults" {search: "../lib"};
 
 def c($code; $s): if $color == "1" then "\u001b[\($code)m\($s)\u001b[0m" else $s end;
 def dim: c("2"; .);
@@ -133,7 +135,7 @@ def progress($done; $total): (if $total > 0 then $done * 100 / $total else 0 end
         + (if ($agents | length) > 6 then "  " + ("+\(($agents | length) - 6) more" | dim) else "" end)
       else
         ($rec.settings // {}) as $s
-        | ((($profiles[0] // {})[$s.profile // "balanced"] // {}) + ($s.models // {}) | if ((.qa // "") | ascii_downcase | contains("haiku")) then .qa = "sonnet" else . end) as $m
+        | layered_models((($profiles[0] // {})[$s.profile // "balanced"] // {}); ($ud | user_defaults); $s.models) as $m
         # Grouped by model, in the team's order: "sonnet ● architect ● lead ...".
         | ([roles[] as $r | {role: $r, model: ($m[$r] // "?")}] | group_by(.model) | sort_by(.[0].role as $r | roles | index($r))) as $groups
         | "Team   " + ([$groups[] | (.[0].model | dim) + " " + ([.[] | agent_dot(.role) + " " + c(.role | role_color; .role)] | join(" "))] | join(sep))

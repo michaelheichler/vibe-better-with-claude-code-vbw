@@ -31,7 +31,7 @@ function kernel() {
     command_timeout: '3600', check_budget: '120', sound: 'default', statusline: 'off', mcp: 'none',
     models: { architect: 'opus', lead: 'opus', dev: 'sonnet', qa: 'sonnet', scout: 'sonnet', debugger: 'sonnet', docs: 'sonnet' },
     interview: { kept: 'private', interviewed: true, level: 'professionally', depth: 'technical and brief', involvement: 'options with a recommendation', pending: null },
-    workflows: 'default', auto: null, efforts: {},
+    workflows: 'default', auto: null, efforts: {}, modelFrom: {}, effortFrom: {},
   }
   const calls = []
   const out = (stdout) => ({ exitCode: 0, stdout, stderr: '' })
@@ -44,8 +44,9 @@ function kernel() {
         'machine limit: 6 (three quarters of this computer\'s processor cores (8), rounded down, at least 1 and at most 64; shared by every VBW project on this computer; not a setting)',
         'profile: ' + k.profile, 'autonomy: ' + k.autonomy, 'autonomy_cap: ' + k.autonomy_cap, 'rigor: ' + k.rigor, 'motion: ' + k.motion,
         'sound: ' + k.sound, 'command_timeout: ' + k.command_timeout + ' seconds', 'check_budget: ' + k.check_budget + ' seconds a unit (reported, never enforced)', 'mcp: ' + k.mcp,
-        ...Object.entries(k.models).map(([r, m]) => 'model.' + r + ': ' + m),
-        ...Object.keys(k.models).map((r) => 'effort.' + r + ': ' + (k.efforts[r] || 'default'))].join('\n') + '\n')
+        'user defaults: none',
+        ...Object.entries(k.models).map(([r, m]) => 'model.' + r + ': ' + m + ' (' + (k.modelFrom[r] || 'profile') + ')'),
+        ...Object.keys(k.models).map((r) => 'effort.' + r + ': ' + (k.efforts[r] || 'default') + ' (' + (k.effortFrom[r] || 'profile') + ')')].join('\n') + '\n')
     }
     if (a === 'interview' && b === '--json') return out(JSON.stringify(k.interview) + '\n')
     if (a === 'interview' && b === 'set') { k.interview[c] = d; return out(c + ' = ' + d + '\n') }
@@ -63,8 +64,8 @@ function kernel() {
     if (a === 'config' && b === 'rigor') { k.rigor = c; return out('rigor = ' + c + '\n') }
     if (a === 'config' && b === 'set') {
       if (c === 'autonomy_cap' && d === '7777') return refuse('vbw: autonomy_cap must be a number of steps\n')
-      if (c.startsWith('model.')) k.models[c.slice(6)] = d === 'default' ? 'sonnet' : d
-      else if (c.startsWith('effort.')) { if (d === 'default') delete k.efforts[c.slice(7)]; else k.efforts[c.slice(7)] = d }
+      if (c.startsWith('model.')) { k.models[c.slice(6)] = d === 'default' ? 'sonnet' : d; if (d === 'default') delete k.modelFrom[c.slice(6)]; else k.modelFrom[c.slice(6)] = 'project' }
+      else if (c.startsWith('effort.')) { if (d === 'default') { delete k.efforts[c.slice(7)]; delete k.effortFrom[c.slice(7)] } else { k.efforts[c.slice(7)] = d; k.effortFrom[c.slice(7)] = 'project' } }
       else k[c] = d
       return out(c + ' = ' + d + '\n')
     }
@@ -266,10 +267,43 @@ test('each helper has an effort row under Effort, in its role colour: low to max
   assert.equal(texts(rowOf(tree, 'effort.qa')).find((t) => t.props.key === 'value').text, 'max')
   assert.equal(texts(rowOf(tree, 'effort.dev')).find((t) => t.props.key === 'value').text, 'default')
   assert.equal(texts(rowOf(tree, 'effort.qa')).find((t) => t.props.key === 'name').props.color, P.roleColor('qa'))
-  // A model chosen by the user marks its model row, never the role's effort row.
-  const mine = S.renderSettings(UI, S.settingsModel({ settings: st.settings, record: { settings: { models: { qa: 'opus' } } }, now: NOW }))
+  kn.k.models.qa = 'opus'
+  kn.k.modelFrom.qa = 'project'
+  await settings(st, kn, null)
+  const mine = S.renderSettings(UI, S.settingsModel({ settings: st.settings, now: NOW }))
   assert.ok(texts(rowOf(mine, 'model.qa')).some((t) => t.props.key === 'mine'))
   assert.ok(!texts(rowOf(mine, 'effort.qa')).some((t) => t.props.key === 'mine'))
+})
+
+// Principle: A machine token passes, for example a rule id, a JSON key, an enum value, or an exit code.
+test('parseConfig splits a trailing source token from the value, and a line without one parses as before', () => {
+  const c = S.parseConfig(['profile: balanced', 'model.dev: opus (user)', 'model.qa: sonnet (profile)', 'effort.lead: medium (project)', 'model.tests: opus (clone)', 'test_author: adw-light:adw-test-writer (user)'].join('\n') + '\n')
+  assert.deepEqual([c['model.dev'].value, c['model.dev'].source], ['opus', 'user'])
+  assert.deepEqual([c['model.qa'].value, c['model.qa'].source], ['sonnet', 'profile'])
+  assert.deepEqual([c['effort.lead'].value, c['effort.lead'].source], ['medium', 'project'])
+  assert.deepEqual([c['model.tests'].value, c['model.tests'].source], ['opus', 'clone'])
+  assert.deepEqual([c.test_author.value, c.test_author.source], ['adw-light:adw-test-writer', 'user'])
+  assert.deepEqual([c.profile.value, c.profile.source], ['balanced', undefined])
+})
+
+// Principle: Feed input, check the return value.
+test('a model row is mine when the kernel says project and yours when it says user, whatever the record holds', async () => {
+  const kn = kernel()
+  kn.k.models.qa = 'opus'
+  kn.k.modelFrom.qa = 'project'
+  kn.k.models.dev = 'fable'
+  kn.k.modelFrom.dev = 'user'
+  const st = state({ pressed: [] })
+  await settings(st, kn, null)
+  const rows = S.settingsModel({ settings: st.settings, record: { settings: { models: { dev: 'opus', lead: 'opus' } } }, now: NOW }).rows
+  const row = (key) => rows.find((r) => r.key === key)
+  assert.deepEqual([row('model.qa').mine, row('model.qa').yours], [true, false])
+  assert.deepEqual([row('model.dev').mine, row('model.dev').yours], [false, true])
+  assert.deepEqual([row('model.lead').mine, row('model.lead').yours], [false, false])
+  assert.equal(row('model.dev').value, 'fable')
+  const tree = S.renderSettings(UI, S.settingsModel({ settings: st.settings, now: NOW }))
+  assert.ok(texts(rowOf(tree, 'model.dev')).some((t) => t.props.key === 'yours' && t.props.dimColor === true))
+  assert.ok(!texts(rowOf(tree, 'model.qa')).some((t) => t.props.key === 'yours'))
 })
 
 test('the sound row offers off, each sound folder and default, and is this clone\'s own', async () => {

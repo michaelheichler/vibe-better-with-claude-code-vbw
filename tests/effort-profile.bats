@@ -162,9 +162,9 @@ plugin_copy() {
   vbw_run config
   [ "$status" -eq 0 ]
   for r in architect lead dev scout debugger docs; do
-    printf '%s\n' "$output" | grep -qx "effort.$r: default" || { echo "$output"; false; }
+    printf '%s\n' "$output" | grep -qx "effort.$r: default (profile)" || { echo "$output"; false; }
   done
-  printf '%s\n' "$output" | grep -qx "effort.qa: max" || { echo "$output"; false; }
+  printf '%s\n' "$output" | grep -qx "effort.qa: max (project)" || { echo "$output"; false; }
 }
 
 @test "effort.ROLE: a record holding a chosen effort is schema 5; default on the last one removes it and the record is schema 4 again" {

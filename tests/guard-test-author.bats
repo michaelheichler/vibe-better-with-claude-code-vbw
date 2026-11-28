@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# Issue #8: the file guard refuses test-file writes by VBW agents while this clone names a test author.
+# Issue #8: the file guard refuses test-file writes by VBW agents while a test author is configured.
 
 load helper
 load fixture-helper
@@ -60,6 +60,21 @@ denied_to_vbw_agent() {
   denied
   names tests/x.test.js
   names "$AUTHOR"
+}
+
+user_defaults_raw() {
+  mkdir -p "$CLAUDE_CONFIG_DIR/vbw"
+  printf '%s' "$1" > "$CLAUDE_CONFIG_DIR/vbw/defaults.json"
+}
+
+guard_agrees_with_kernel() {
+  local raw guard
+  raw=$(jq -cn --arg v "$1" '{test_author: $v}')
+  run jq -ne -L "$PLUGIN_ROOT/hooks" --arg s "$raw" 'include "common"; test_author_setting(""; $s) != null'
+  guard=$status
+  [ "$guard" -le 1 ] || { echo "the guard's jq failed for '$1': $output"; false; }
+  run "$VBW" config set --user test_author "$1" < /dev/null
+  [ $((guard == 0)) -eq $((status == 0)) ] || { echo "for '$1' the guard's jq exits $guard and the kernel exits $status: $output"; false; }
 }
 
 unset_author_answers_nothing() {
@@ -251,4 +266,66 @@ unset_author_answers_nothing() {
 # Principle: Use a parameterized test for several inputs.
 @test "a settings file without a test author reads as no test author" {
   unset_author_answers_nothing '{"check_jobs":2}'
+}
+
+# Principle: The test fails when a real bug enters the code it exercises.
+@test "with only a user test author, the Lead is refused a test-file write under a plan run, naming the file and the author" {
+  plan_run
+  user_defaults_raw "{\"test_author\": \"$AUTHOR\"}"
+  run call vbw:lead Write tests/x.test.js
+  denied
+  names tests/x.test.js
+  names "$AUTHOR"
+}
+
+# Principle: The test fails when a real bug enters the code it exercises.
+@test "a clone test author set to none turns a user test author off in the guard" {
+  plan_run
+  user_defaults_raw "{\"test_author\": \"$AUTHOR\"}"
+  "$VBW" config set test_author none > /dev/null
+  run call vbw:lead Write tests/x.test.js
+  no_answer
+}
+
+# Principle: The test stays green when you restructure the code without changing its behavior.
+@test "a user defaults file that is not JSON reads as no test author" {
+  plan_run
+  user_defaults_raw 'not json'
+  run call vbw:lead Write tests/x.test.js
+  no_answer
+}
+
+# Principle: Use a parameterized test for several inputs.
+@test "the guard and the kernel agree on a valid plugin-qualified test author" {
+  guard_agrees_with_kernel "$AUTHOR"
+}
+
+# Principle: Use a parameterized test for several inputs.
+@test "the guard and the kernel agree on an agent in the vbw namespace" {
+  guard_agrees_with_kernel vbw:x
+}
+
+# Principle: Use a parameterized test for several inputs.
+@test "the guard and the kernel agree on a bare none" {
+  guard_agrees_with_kernel none
+}
+
+# Principle: Use a parameterized test for several inputs.
+@test "the guard and the kernel agree on a plugin-qualified agent named none" {
+  guard_agrees_with_kernel plugin:none
+}
+
+# Principle: Use a parameterized test for several inputs.
+@test "the guard and the kernel agree on two plugin separators" {
+  guard_agrees_with_kernel a:b:c
+}
+
+# Principle: Use a parameterized test for several inputs.
+@test "the guard and the kernel agree on a name made of digits" {
+  guard_agrees_with_kernel 5
+}
+
+# Principle: Use a parameterized test for several inputs.
+@test "the guard and the kernel agree on an empty value" {
+  guard_agrees_with_kernel ""
 }

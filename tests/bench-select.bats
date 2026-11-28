@@ -80,7 +80,7 @@ nothing_built() {
   [ "$status" -eq 2 ]
   local listed
   listed=$(printf '%s\n' "$output" | sed -n -E 's/^  (.*):$/\1/p')
-  [ "$(printf '%s\n' "$listed" | wc -l | tr -d ' ')" -eq 51 ] || { echo "$listed"; false; }
+  [ "$(printf '%s\n' "$listed" | wc -l | tr -d ' ')" -eq 53 ] || { echo "$listed"; false; }
   [ "$(printf '%s\n' "$listed" | sed -n 9p)" = 'guard (test author)' ] || { echo "$listed"; false; }
   printf '%s\n' "$listed" | grep -qxF 'status line (no project)' || { echo "the no-project hand-back is not a case:"; echo "$listed"; false; }
   bench

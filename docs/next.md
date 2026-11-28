@@ -42,8 +42,9 @@ workflow as `args.rigor`.
                    "models": { "dev": "sonnet", "qa": "sonnet" } } }
 ```
 
-`models` is the table's cell with your `vbw config set model.dev` and
-`model.qa` overrides applied.
+`models` is the table's cell with your user defaults for `dev` and `qa`
+(docs/workflows.md, User defaults) applied, then the project's
+`vbw config set model.dev` and `model.qa` overrides.
 
 Every answer also carries `profile`: your interview answers (docs/interview.md)
 with the neutral middle choice for any question not yet answered, so a reader
@@ -88,7 +89,8 @@ which numbers new phases from it (docs/workflows.md).
 Every answer also carries `effort`: the current profile's effort table, the
 level each role and step runs at (`vbw config effort` prints the same table;
 docs/workflows.md). The router passes it to every workflow as `args.effort`.
-It holds `tests: {write: LEVEL}` only after you run `vbw config set effort.tests LEVEL` in this clone.
+A role's effort from your user defaults applies where the project chose none.
+It holds `tests: {write: LEVEL}` only after you run `vbw config set effort.tests LEVEL` in this clone or set it as a user default.
 
 ```json
 "effort": { "architect": { "decide": "xhigh", "scope": "high" },

@@ -187,6 +187,32 @@ render() { cc_json | NO_COLOR=1 bash "$SL"; }
   [[ "${lines[2]}" == *"│ Tokens 2 in 195 out │ Cache 93% hit 3.8K write 55.5K read │"* ]]
 }
 
+user_defaults_raw() {
+  mkdir -p "$CLAUDE_CONFIG_DIR/vbw"
+  printf '%s' "$1" > "$CLAUDE_CONFIG_DIR/vbw/defaults.json"
+}
+
+# Principle: Observable behavior is an operation or a state that helps a client reach one of its goals.
+@test "the team line takes a user default model, under the project's override" {
+  "$VBW" init > /dev/null
+  user_defaults_raw '{"models": {"dev": "fable", "docs": "opus"}}'
+  "$VBW" config set model.docs haiku > /dev/null
+  run render
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [[ "${lines[1]}" == *"fable ● dev"* ]] || { printf '%s\n' "$output"; false; }
+  [[ "${lines[1]}" == *"haiku ● docs"* ]] || { printf '%s\n' "$output"; false; }
+}
+
+# Principle: The test stays green when you restructure the code without changing its behavior.
+@test "a user defaults file that is not JSON renders with exit 0 and leaves statusline.err empty" {
+  "$VBW" init > /dev/null
+  user_defaults_raw 'not json'
+  run render
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [[ "${lines[0]}" == "[VBW] project with space"* ]] || { echo "$output"; false; }
+  [ -f .vbw/runtime/statusline.err ] && [ ! -s .vbw/runtime/statusline.err ] || { cat .vbw/runtime/statusline.err; false; }
+}
+
 @test "statusline on asks Claude Code to refresh it every 5 seconds, and tops up a setting made without it" {
   vbw_run statusline on
   jq -e '.statusLine.type == "command" and (.statusLine.command | contains("vbw-statusline.sh")) and .statusLine.refreshInterval == 5' "$SETTINGS"

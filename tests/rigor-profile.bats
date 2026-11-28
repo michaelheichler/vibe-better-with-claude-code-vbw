@@ -58,6 +58,26 @@ PROFILES="$BATS_TEST_DIRNAME/../plugin/lib/profiles.json"
   echo "$output" | jq -e '.rigor.P1.models.dev == "opus"'
 }
 
+# Principle: Feed input, check the return value.
+@test "user default models for the Dev and QA win over the tier's models" {
+  fixture_copy planned
+  "$VBW" config set --user model.dev opus > /dev/null
+  "$VBW" config set --user model.qa opus > /dev/null
+  vbw_run next --json
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  echo "$output" | jq -e '.rigor.P1.models.dev == "opus" and .rigor.P1.models.qa == "opus"'
+}
+
+# Principle: Feed input, check the return value.
+@test "a project model override wins over the user default in the tier's models" {
+  fixture_copy planned
+  "$VBW" config set --user model.dev opus > /dev/null
+  "$VBW" config set model.dev haiku > /dev/null
+  vbw_run next --json
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  echo "$output" | jq -e '.rigor.P1.models.dev == "haiku"'
+}
+
 @test "a phase planned before tiers existed counts as standard" {
   fixture_copy planned
   edit_record '.phases[0] |= del(.tier, .reasons, .predicted)'

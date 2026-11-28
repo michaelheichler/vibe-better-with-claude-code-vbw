@@ -21,7 +21,8 @@
 # sound (off, or a folder name under assets/audio/ that holds an mp3: the panel's "needs you"
 # sound plays from that folder; "default" removes it and the panel picks among every shipped sound;
 # this clone's own choice, kept with check_jobs in the clone's settings file, not in the record),
-# Note that test_author stays local because test agents may differ by clone.
+# Note that test_author stays out of the record because test agents may differ by clone, and a clone's none turns off the user's.
+# set --user KEY VALUE writes the user defaults instead (lib/defaults.jq), because a user's team setup must follow them into every project.
 # mcp (entries separated by spaces: SERVER, SERVER:read-only or SERVER:read-only=TOOL,TOOL; the MCP
 # servers whose tools the agents may use, "default" removes it; a record holding one is schema 7).
 
@@ -177,24 +178,29 @@ config_mcp_set() {
     | {server: .[0], read_only: (if .[1] == "open" then false elif .[1] == "all" then true else (.[2] | split(",")) end)}]' --arg l "$lines"
 }
 
+config_test_author_json() {
+  jq -cne --arg v "$1" "$(cat "$VBW_LIB/defaults.jq")"' $v | select(test_author_ok)'
+}
+
 config_test_author_set() {
   local value="$1" json
-  if [ "$value" = default ]; then
-    vbw_clone_setting_set test_author default
-  else
-    json=$(jq -cne --arg v "$value" '$v | '"$VBW_TEST_AUTHOR_FILTER") \
-      || vbw_usage_error 'test_author must be [plugin:]name using letters, digits, dots, hyphens or underscores. Use a plugin other than vbw, or use default to unset it'
-    vbw_clone_setting_set test_author "$json"
-  fi
+  case "$value" in
+    default) vbw_clone_setting_set test_author default ;;
+    none) vbw_clone_setting_set test_author false ;;
+    *)
+      json=$(config_test_author_json "$value") \
+        || vbw_usage_error 'test_author must be [plugin:]name using letters, digits, dots, hyphens or underscores. Use a plugin other than vbw, none to turn the test author off in this clone, or default to unset it'
+      vbw_clone_setting_set test_author "$json" ;;
+  esac
 }
 
 config_models() {
-  record_read | jq -c --argjson p "$VBW_PROFILES" --argjson t "$(vbw_tests_role)" '$p[.settings.profile] + (.settings.models // {}) | (if ((.qa // "") | ascii_downcase | contains("haiku")) then .qa = "sonnet" else . end)
+  record_read | jq -c --argjson p "$VBW_PROFILES" --argjson u "$(vbw_user_defaults)" --argjson t "$(vbw_tests_role)" "$(cat "$VBW_LIB/defaults.jq")"' layered_models($p[.settings.profile]; $u; .settings.models)
     | if $t.model then .tests = $t.model else . end'
 }
 
 config_effort() {
-  effort_table "$(record_read | jq -r ".settings.profile")" "$(record_read | jq -c ".settings.efforts // null")" "$(vbw_tests_role | jq -r '.effort // empty')"
+  effort_table "$(record_read | jq -r ".settings.profile")" "$(effort_chosen "$(record_read | jq -c ".settings.efforts // null")" "$(vbw_user_defaults)")" "$(vbw_tests_role | jq -r '.effort // empty')"
 }
 
 # Because test_author is per clone, model.tests and effort.tests are stored beside it.
@@ -210,31 +216,84 @@ config_test_author_key_set() {
   esac
 }
 
+# The panel reads each model and effort line's last word in brackets as its source, so the token is part of the output contract.
 config_list() {
   printf 'check_jobs: %s (%s)\n' "$(vbw_check_jobs)" "$(vbw_check_jobs_source)"
   config_machine_limit_line
   printf 'sound: %s\n' "$(config_sound_value)"
-  local test_author
-  test_author=$(vbw_test_author)
-  printf 'test_author: %s\n' "${test_author:-none}"
-  record_read | jq -r --argjson p "$VBW_PROFILES" --argjson t "$(vbw_tests_role)" '.settings as $s
-    | "profile: \($s.profile)", "autonomy: \($s.autonomy // "balanced")", "autonomy_cap: \($s.autonomy_cap)", "rigor: \($s.rigor // "auto")", "motion: \($s.motion // "default")", "command_timeout: \($s.command_timeout // 3600) seconds",
+  local layer path raw=/dev/null
+  layer=$(vbw_tests_layer)
+  path=$(vbw_user_defaults_file)
+  [ -f "$path" ] || path=""
+  [ -z "$path" ] || [ ! -r "$path" ] || raw=$path
+  record_read | jq -r --argjson p "$VBW_PROFILES" --argjson t "$layer" --rawfile ud "$raw" --arg udf "$path" "$(cat "$VBW_LIB/defaults.jq")"'.settings as $s
+    | ($ud | user_defaults) as $u | $p[$s.profile] as $pm
+    | "test_author: \(if $t.author != null then "\($t.author) (\($t.author_from))" elif $t.author_from == "clone" then "none (clone)" else "none" end)",
+      "profile: \($s.profile)", "autonomy: \($s.autonomy // "balanced")", "autonomy_cap: \($s.autonomy_cap)", "rigor: \($s.rigor // "auto")", "motion: \($s.motion // "default")", "command_timeout: \($s.command_timeout // 3600) seconds",
       "check_budget: \($s.check_budget // 120) seconds a unit (reported, never enforced)",
-      ($p[$s.profile] + ($s.models // {}) | (if ((.qa // "") | ascii_downcase | contains("haiku")) then .qa = "sonnet" else . end) | to_entries[] | "model.\(.key): \(.value)"),
-      ($t.model // empty | "model.tests: \(.)"),
-      ($p[$s.profile] | keys_unsorted[] as $r | "effort.\($r): \(($s.efforts // {})[$r] // "default")"),
-      ($t.effort // empty | "effort.tests: \(.)"),
+      "user defaults: \($ud | defaults_summary($udf))",
+      (layered_models($pm; $u; $s.models) | to_entries[] | "model.\(.key): \(.value) (\(model_source(.key; $u; $s.models)))"),
+      ($t.model // empty | "model.tests: \(.) (\($t.model_from))"),
+      ((layered_efforts($u; $s.efforts) // {}) as $e | $pm | keys_unsorted[] as $r | "effort.\($r): \($e[$r] // "default") (\(effort_source($r; $u; $s.efforts)))"),
+      ($t.effort // empty | "effort.tests: \(.) (\($t.effort_from))"),
       "mcp: \(if ($s.mcp // null) == null then "none" else [$s.mcp[] | .server + (if .read_only == false then "" elif .read_only == true then ":read-only" else ":read-only=" + (.read_only | join(",")) end)] | join(" ") end)"'
+}
+
+config_user_set() {
+  local key="$1" value="$2" map="" role="" filter
+  case "$key" in
+    model.architect | model.lead | model.dev | model.qa | model.scout | model.debugger | model.docs | model.tests)
+      map=models role=${key#model.}
+      [ -n "$value" ] || vbw_usage_error "$key must name a model (opus, sonnet, haiku or a model id) or default"
+      if [ "$role" = qa ]; then
+        case $(printf '%s' "$value" | tr '[:upper:]' '[:lower:]') in
+          *haiku*) vbw_usage_error "model.qa cannot be Haiku: QA needs Sonnet or stronger. Allowed: sonnet, opus or a stronger model id, or default" ;;
+        esac
+      fi ;;
+    effort.architect | effort.lead | effort.dev | effort.qa | effort.scout | effort.debugger | effort.docs | effort.tests)
+      map=efforts role=${key#effort.}
+      case "$value" in
+        low | medium | high | xhigh | max | default) ;;
+        *) vbw_usage_error "$key must be low, medium, high, xhigh or max (or default): how hard that helper thinks at every step, in every project that sets none" ;;
+      esac ;;
+    test_author)
+      [ "$value" = default ] || config_test_author_json "$value" > /dev/null \
+        || vbw_usage_error "test_author must be [plugin:]name using letters, digits, dots, hyphens or underscores, from a plugin other than vbw, or default. To turn it off in one clone, run vbw config set test_author none there" ;;
+    *) vbw_usage_error "vbw config set --user takes model.ROLE, effort.ROLE (ROLE: architect lead dev qa scout debugger docs tests) or test_author, not $key: project settings live in the project (vbw config set KEY VALUE)" ;;
+  esac
+  if [ "$key" = test_author ] && [ "$value" = default ]; then filter='del(.test_author)'
+  elif [ "$key" = test_author ]; then filter='.test_author = $v'
+  elif [ "$value" = default ]; then filter='.[$m] |= del(.[$r]) | if (.[$m] // {}) == {} then del(.[$m]) else . end'
+  else filter='.[$m] = ((.[$m] // {}) + {($r): $v})'; fi
+  vbw_settings_file_update "$(vbw_user_defaults_file)" "your user defaults" "$filter" --arg m "$map" --arg r "$role" --arg v "$value"
+  printf '%s = %s (user defaults: %s)\n' "$key" "$value" "$(vbw_user_defaults_file)"
+}
+
+config_user_list() {
+  local file raw=/dev/null
+  file=$(vbw_user_defaults_file)
+  if [ ! -f "$file" ]; then
+    printf 'user defaults: none (%s does not exist yet, and vbw config set --user KEY VALUE makes it)\n' "$file"
+    return 0
+  fi
+  [ ! -r "$file" ] || raw=$file
+  jq -rn --rawfile ud "$raw" --arg f "$file" "$(cat "$VBW_LIB/defaults.jq")"' "user defaults: \($ud | defaults_summary($f))",
+    ($ud | user_defaults | (.models | to_entries[] | "model.\(.key): \(.value)"), (.efforts | to_entries[] | "effort.\(.key): \(.value)"), (.test_author // empty | "test_author: \(.)"))'
 }
 
 cmd_config() {
   local sub="${1:-}"
+  # The user defaults belong to no project, so these two forms run before any project is required.
+  case "$sub:${2:-}" in
+    --user:*) [ $# -eq 1 ] || vbw_usage_error "usage: vbw config --user"; config_user_list; return 0 ;;
+    set:--user) [ $# -eq 4 ] || vbw_usage_error "usage: vbw config set --user KEY VALUE"; config_user_set "$3" "$4"; return 0 ;;
+  esac
   case "$sub" in
     "") [ $# -eq 0 ] || vbw_usage_error "usage: vbw config" ;;
     rigor) [ $# -le 2 ] || vbw_usage_error "usage: vbw config rigor [auto|express|standard|deep]" ;;
     models|autonomy|effort) [ $# -eq 1 ] || vbw_usage_error "usage: vbw config $sub" ;;
     set) [ $# -eq 3 ] || vbw_usage_error "usage: vbw config set KEY VALUE" ;;
-    *) vbw_usage_error "usage: vbw config | config models | config autonomy | config effort | config rigor [MODE] | config set KEY VALUE" ;;
+    *) vbw_usage_error "usage: vbw config | config models | config autonomy | config effort | config rigor [MODE] | config set KEY VALUE | config --user | config set --user KEY VALUE" ;;
   esac
   vbw_require_project
   if [ "$sub" != set ] || [ "$2" != test_author ]; then
@@ -324,7 +383,7 @@ cmd_config() {
             low|medium|high|xhigh|max) record_update '.settings.efforts = ((.settings.efforts // {}) + {($r): $v})' --arg r "${key#effort.}" --arg v "$value" ;;
             *) vbw_usage_error "$key must be low, medium, high, xhigh or max (or default): how hard that helper thinks at every step, over the profile's choice" ;;
           esac ;;
-        *) vbw_usage_error "unknown setting $key (profile, autonomy, autonomy_cap, motion, sound, test_author, check_jobs, command_timeout, check_budget, mcp, model.ROLE or effort.ROLE for $VBW_ROLES)" ;;
+        *) vbw_usage_error "unknown setting $key (profile, autonomy, autonomy_cap, motion, sound, test_author, check_jobs, command_timeout, check_budget, mcp, model.ROLE or effort.ROLE for $VBW_ROLES, and vbw config set --user KEY VALUE for a user default)" ;;
       esac
       printf '%s = %s\n' "$key" "$value"
       ;;

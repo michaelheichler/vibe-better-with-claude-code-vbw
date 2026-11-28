@@ -165,7 +165,7 @@ next_road_input() {
 # are worked out in one run over the working record.
 next_decide() {
   local core shape="" added="[]" effort record slim hash counts approved=false changed=false legacy=false next qa waiting profile problems="" holder prev=/dev/null adoc=/dev/null
-  local QA_PRE_LISTING QA_PRE_CLOSURE QA_PRE_SETTLE out digests cache wok=0
+  local QA_PRE_LISTING QA_PRE_CLOSURE QA_PRE_SETTLE out digests cache wok=0 user layer
   record=$NP_WORK slim=$NP_SLIM
   # The contract's hash, and its shape while the hash is not approved, from the pass's core lines.
   core=$(sed -n 1p "$NP_PASS") || return $?
@@ -191,8 +191,10 @@ next_decide() {
   # Tracked files, and of those the code: outside .vbw/ and not documentation (is_doc).
   counts=$(git -C "$VBW_ROOT" ls-files -z 2> /dev/null | jq -Rs "$VBW_JQ_DEFS"'[split("\u0000")[] | select(length > 0)]
     | {tracked: length, code: ([.[] | select((startswith(".vbw/") or is_doc) | not)] | length)}') || return $?
+  user=$(vbw_user_defaults) || return $?
+  layer=$(vbw_tests_layer) || return $?
   # The profile's effort table; a wrong table stops here, before any answer.
-  effort=$(effort_table "$(printf '%s' "$slim" | jq -r '.settings.profile')" "$(printf '%s' "$slim" | jq -c '.settings.efforts // null')" "$(vbw_tests_role | jq -r '.effort // empty')") || exit 1
+  effort=$(effort_table "$(printf '%s' "$slim" | jq -r '.settings.profile')" "$(effort_chosen "$(printf '%s' "$slim" | jq -c '.settings.efforts // null')" "$user")" "$(printf '%s' "$layer" | jq -r '.effort // empty')") || exit 1
   profile=$(interview_effective "$slim") || return $?
   holder=$(next_holder "$slim") || return $?
   # What each pass covered: the digests of the phases (the saved results folders count only while the contract naming them is approved), the passes
@@ -214,10 +216,10 @@ next_decide() {
   [ -z "$hist" ] || runs="$(dirname "$hist")/run-times.json"
   out=$(printf '%s' "$record" | jq -c --argjson commit_failed "$(commit_failure_json)" --rawfile prev "$prev" --slurpfile approved_doc "$adoc" --argjson effort "$effort" --argjson tracked "$counts" --argjson approved "$approved" --arg waiting "$waiting" --argjson added_to "$added" --arg problems "$problems" --arg contract "$hash" \
     --argjson code_changed "$changed" --argjson legacy "$legacy" --slurpfile in <(printf '%s' "$digests") --slurpfile ch <(printf '%s' "$cache") --argjson fpv "$QA_FP_VERSION" --argjson profile "$profile" --arg session "$(vbw_session)" --arg holder "$holder" --argjson next_phase "$NP_NEXT_PHASE" --slurpfile tiers "$VBW_LIB/tiers.json" --slurpfile mf <(next_manifests) \
-    --arg test_author "$(vbw_test_author)" --argjson want_step "${NP_WANT_STEP:-0}" --argjson want_road "${NP_WANT_ROAD:-0}" --slurpfile note <(printf '%s' "$note") \
+    --argjson tests_layer "$layer" --argjson user "$user" --argjson want_step "${NP_WANT_STEP:-0}" --argjson want_road "${NP_WANT_ROAD:-0}" --slurpfile note <(printf '%s' "$note") \
     --slurpfile h <(jq -c 'select(type == "object" and (.steps | type) == "array")' "$hist" 2> /dev/null) \
     --slurpfile runs <(jq -c 'select(type == "object" and (.runs | type) == "object")' "$runs" 2> /dev/null) \
-    "$VBW_JQ_DEFS$VBW_QA_DEFS$VBW_STEP_DEFS$VBW_STEP_SIZE_DEFS$(road_expect_defs)$NEXT_PACKS_DEFS$RED_FIRST_DEFS"'. as $work | [qa_prog($in[0]; $ch[0])] as $qa
+    "$VBW_JQ_DEFS$VBW_QA_DEFS$VBW_STEP_DEFS$VBW_STEP_SIZE_DEFS$(road_expect_defs)$NEXT_PACKS_DEFS$RED_FIRST_DEFS$(cat "$VBW_LIB/defaults.jq")"'. as $work | [qa_prog($in[0]; $ch[0])] as $qa
     | def next_prog:
 '"$(cat "$VBW_LIB/next.jq")"'
 ;

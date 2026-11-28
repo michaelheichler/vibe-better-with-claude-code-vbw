@@ -5,6 +5,11 @@
 # The roles and steps the workflows use, as role:step,step.
 VBW_EFFORT_STEPS='architect:decide,scope,recommend lead:plan,close dev:build,fix docs:build qa:verify scout:survey,merge debugger:investigate,diagnose,fix'
 
+# The project's efforts win over the user defaults, because the record pins them for every clone.
+effort_chosen() {
+  jq -cn --argjson p "$1" --argjson u "$2" "$(cat "$VBW_LIB/defaults.jq")"' layered_efforts($u; $p)'
+}
+
 # effort_table PROFILE [EFFORTS]: the profile's table as compact JSON, every step of
 # a role in EFFORTS ({role: level}, record.settings.efforts) at that level. Refuses,
 # naming the role, the step and the value, a value Claude Code does not accept (not

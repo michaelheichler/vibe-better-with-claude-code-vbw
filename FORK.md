@@ -166,9 +166,21 @@ The kernel, hooks and router.
   setting follows the same pattern.
 - `plugin/skills/vibe/SKILL.md` for the router that passes `test_author`.
 
+The user defaults.
+
+- `plugin/lib/defaults.jq` (new), `plugin/lib/effort.sh` and `plugin/lib/cmd-doctor.sh`.
+- `plugin/scripts/statusline.jq` and `plugin/scripts/vbw-statusline.sh` for the team line.
+- `plugin/hooks/panel-settings.js` and `plugin/hooks/panel-pane.js` for the source marks.
+- `plugin/hooks/hooks.json` line 58 and `plugin/hooks/common.jq`, which now read the
+  user defaults file for the test author. `tests/standards.bats` pins the shell
+  allowed before jq in that hook command.
+- `AGENTS.md`, whose "Nothing outside the project" rule names the fifth exception.
+
 The docs.
 
-- `docs/workflows.md` and `docs/guards.md` for the user documentation.
+- `docs/workflows.md` and `docs/guards.md` for the user documentation, with
+  `README.md`, `docs/next.md`, `docs/rigor.md`, `docs/statusline.md`,
+  `docs/panel.md`, `docs/record.md` and `docs/diagnostics.md` for the user defaults.
 
 The fork should stay out of `plugin/workflows/mapping.js`,
 `researching.js`, `tooling.js`, `recommending.js`, and `verifying.js`. No ticket
@@ -244,13 +256,14 @@ a release that spilled into the feature's files shows up here.
 | Ticket | Title | Re-check after a sync |
 | --- | --- | --- |
 | #2 | Fork layout and sync procedure | This file matches the remotes, the CI matrix and the missing branch protection. `git remote -v` still shows `origin` at swt-labs and `fork` at michaelheichler. |
-| #3 | The test_author setting, end to end | `vbw config` lists `test_author` and it is unset by default. Set, refusal of a malformed agent type, and `default` all behave. `vbw next --json` carries `test_author` as null when unset. The router passes it into every workflow's args. The docs name it. |
+| #3 | The test_author setting, end to end | `vbw config` lists `test_author` and it is unset by default, as a bare `none`. A set value ends in `(clone)` or `(user)`, and a clone's `none` shows `none (clone)`. Set, refusal of a malformed agent type, and `default` all behave. `vbw next --json` carries `test_author` as null when unset. The router passes it into every workflow's args. The docs name it. |
 | #4 | Planning hand-off to the test author | With the setting unset the call sequence is unchanged. With it set the calls are lead, then one `tests <file>` per brief with the configured agent type, then `lead (apply)`. Each brief carries file, check id, run argv, cases with rule and expected red reason, superseded cases, and the project's test conventions. Two rejections of a file end in a blocker naming it, and the workflow applies nothing. `plugin/agents/lead.md` has the section. |
 | #5 | Fix-round hand-off to the test author | Unset stays as today. Per group holding a QA-finding fix, a test author call runs before the Dev call with the finding and its check file. The Dev prompt says the regression case exists. Groups without a QA finding run as today. `plugin/agents/dev.md` has the section. |
 | #6 | Mutation-survivor hand-off to the test author | Unset stays as today. A Dev result with survivors leads to one test author call per survivor's check file, then a Dev step re-runs the same break. A result without survivors adds no calls. The two-attempt block stays. `plugin/agents/dev.md` says to report survivors. |
 | #7 | Debugging hand-off to the test author | Unset stays as today. With the setting, the calls run diagnose, then the test author with the diagnosis, then the Debugger fix with the test's file and run command. A test author blocker stops before the fix, and the workflow returns it. `plugin/agents/debugger.md` has the section. |
-| #8 | File guard for the test-author hand-off | Unset answers as today. With the setting, the guard refuses a Write or Edit of a test path by `vbw:lead`, `vbw:dev`, or `vbw:debugger` with a `Next` line. The configured author may write a test path under a plan lease, and the guard refuses it outside the editable files under build and fix leases. A hook seam test pins the answer and the hot-path budget holds. `docs/guards.md` describes it. |
+| #8 | File guard for the test-author hand-off | Unset answers as today. The guard reads the clone's test author, else the user default from `<claude-config-dir>/vbw/defaults.json`, and a clone `false` (`none`) turns it off. With the setting, the guard refuses a Write or Edit of a test path by `vbw:lead`, `vbw:dev`, or `vbw:debugger` with a `Next` line. The configured author may write a test path under a plan lease, and the guard refuses it outside the editable files under build and fix leases. A hook seam test pins the answer and the hot-path budget holds. `docs/guards.md` describes it. |
 | (no ticket, 2.1.32-fork.2) | The tests role sets the test author's model and effort | `vbw config set model.tests` and `effort.tests` work, `default` removes them, and both stay unset by default with no profile default. They live in the clone settings file beside `test_author`, not in the record, so the record schema stays unchanged. `vbw next --json` carries `tests: {write: LEVEL}` in the effort table only when set. Only the test author call in the four workflows gets the model and effort. The panel does not show the role. |
+| (no ticket, user defaults) | User defaults for role models, efforts and the test author | `vbw config set --user` and `vbw config --user` work outside a project and outside git. Models and efforts layer profile, then user, then project. The test author and the tests role layer user, then clone, and `vbw config set test_author none` turns the author off in a clone. `vbw config` ends each model and effort line with `(profile)`, `(user)`, `(project)` or `(clone)`. `vbw config models`, `vbw config effort`, `vbw next --json`, the file guard, the status line and the panel agree. A damaged file breaks nothing and `vbw doctor` warns. Only `vbw config set --user` writes the file, the fifth exception to "Nothing outside the project". Vision check: adapted, not adopted as first asked. The real problem is that a user's team setup cannot follow them between projects, which is a general need like Claude Code's own user-over-project settings. So VBW got one general user layer with the record's keys and validation (D1), the test author got a user level too, reversing the first plan's D4 (PLAN-DELTA Delta 1), and the panel shows each value's source but never edits a user value (D8). The record schema and the workflow args are unchanged. |
 | #9 | Fork release and live-probe handover | No code lands under this ticket. It closes when `main` lands on the fork with CI green, or red only for named known cases, the fork installs from its own marketplace, and the handover names the evidence level and a Not tested list. |
 
 #8 ships later than the others. Its guard cases stay red until that ticket lands,

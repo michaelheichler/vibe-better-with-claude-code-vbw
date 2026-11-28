@@ -7,11 +7,12 @@
 
 load helper
 
+# Principle: The test fails when a real bug enters the code it exercises.
 @test "R285 docs: AGENTS.md and CLAUDE.md name the session's env file as an exception, with R285; docs/diagnostics.md says doctor compares the vbw on PATH with the copy this session loaded" {
   local f line
   for f in AGENTS.md CLAUDE.md; do
     line=$(grep 'Nothing outside the project' "$REPO_ROOT/$f")
-    [[ "$line" == *"Four exceptions"* && "$line" == *"CLAUDE_ENV_FILE"* && "$line" == *"R285"* ]] || { echo "$f: $line"; false; }
+    [[ "$line" == *"Five exceptions"* &&"$line" == *"CLAUDE_ENV_FILE"* && "$line" == *"R285"* ]] || { echo "$f: $line"; false; }
   done
   grep -qiE 'copy (Claude Code|this session) loaded' "$REPO_ROOT/docs/diagnostics.md" || { echo "docs/diagnostics.md does not say doctor compares with the copy the session loaded"; false; }
   grep -qiE 'start or resume the session' "$REPO_ROOT/docs/diagnostics.md" || { echo "docs/diagnostics.md does not give the fix"; false; }

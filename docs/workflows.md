@@ -1049,7 +1049,9 @@ holding roles and, under each role, steps. The levels are `low`, `medium`,
 | `debugger` | `investigate`, `diagnose`, `fix` |
 | `tests` | `write` (only when `effort.tests` is set) |
 
-No profile has a `tests` row. The `tests` role is the test author that `test_author` names, and `vbw config set effort.tests LEVEL` adds `tests: {write: LEVEL}` to the table. Without it the test author call carries no effort.
+No profile has a `tests` row. The `tests` role is the test author that `test_author` names, and `vbw config set effort.tests LEVEL` (or a user default, `vbw config set --user effort.tests LEVEL`) adds `tests: {write: LEVEL}` to the table. Without it the test author call carries no effort.
+
+A role's chosen effort comes from the project (`vbw config set effort.ROLE LEVEL`) or, when the project chose none, from your user defaults (User defaults, below).
 
 The profile's `lead.close` effort is still sent to the closing step, which runs on Haiku in every profile; `model.lead` sets the model the Lead plans with and does not change the closing step.
 
@@ -1070,9 +1072,53 @@ high, xhigh, max (fix plugin/lib/efforts.json)`.
 
 A workflow agent inherits the session model unless `args.models` names one for
 its role (`{architect, lead, dev, qa, scout, debugger, docs}`), which the router fills from the
-project's model profile. `vbw config models` adds `tests`, the test author's model, only
-after you run `vbw config set model.tests MODEL` in this clone, and only the test author call uses it. The session itself must run an auto-mode-capable model
+project's model profile, your user defaults and the project's own `model.ROLE` settings, in that order. `vbw config models` adds `tests`, the test author's model, only
+after you run `vbw config set model.tests MODEL` in this clone or set it as a user default, and only the test author call uses it. The session itself must run an auto-mode-capable model
 (Sonnet, Opus or Fable; probe G4).
+
+## User defaults
+
+Your team setup follows you into every project on this computer through one
+file, `<claude-config-dir>/vbw/defaults.json` (`CLAUDE_CONFIG_DIR`, else
+`~/.config/claude-code` when that folder exists, else `~/.claude`). It holds
+the same keys as the project's settings, plus the test author:
+
+```json
+{"models": {"dev": "opus"}, "efforts": {"lead": "high", "tests": "medium"}, "test_author": "adw-light:adw-test-writer"}
+```
+
+- `vbw config set --user model.ROLE MODEL`, `effort.ROLE LEVEL` and
+  `test_author NAME` write it, with the roles `architect`, `lead`, `dev`, `qa`,
+  `scout`, `debugger`, `docs` and `tests`. They work anywhere, outside a
+  project and outside git too. `default` removes one entry, and an emptied map
+  leaves the file. The values and refusals are the project's: QA refuses any
+  Haiku model, an effort is one of the five levels, and `test_author` refuses
+  the `vbw:` prefix and a bare `none`. Any other key is refused with exit 2 and
+  nothing is written. A folder VBW cannot write stops with exit 1 naming it.
+- `vbw config --user` prints the file's path and its entries.
+- The order is profile, then user, then project, for models and efforts. A
+  project's `vbw config set model.dev default` removes only the project's value,
+  so your user default shows through. For the test author and the tests role
+  the order is user, then clone: this clone's `test_author`, `model.tests` and
+  `effort.tests` win, and `vbw config set test_author none` turns the test
+  author off in this clone whatever your user default says.
+- `vbw config` names the source of every model and effort line, and of the test
+  author when one is set: `model.dev: opus (user)`, `model.lead: sonnet
+  (project)`, `effort.docs: default (profile)`, `model.tests: opus (clone)`,
+  `test_author: none (clone)`. Its `user defaults:` line gives the file with its
+  counts, `none`, or that it is damaged.
+- `vbw next --json` (its `effort`, its `rigor` models and `test_author`),
+  `vbw config models`, `vbw config effort`, the file guard (docs/guards.md), the
+  status line and the panel all read it the same way.
+- A damaged file never stops a command. Text that is not a JSON object reads as
+  no user defaults, and a wrong entry (an unknown role, a bad level, a Haiku QA,
+  a value that is not text) is left out while the rest applies. Readers print
+  nothing about it, so the JSON the skills read stays clean. `vbw doctor` names
+  each problem in a warning line, and `vbw config` says the file is damaged.
+- Only `vbw config set --user` writes the file, never a run, hook or status
+  line, and the record stays as it was. Two people on one project can resolve
+  different models from their own defaults. When everyone must use one model,
+  set it in the project.
 
 ## Why agents share one folder (decided 2026-10-01)
 

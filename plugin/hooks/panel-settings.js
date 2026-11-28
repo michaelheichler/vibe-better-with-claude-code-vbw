@@ -88,18 +88,23 @@ export function settingArgv(choice, session) {
   }
 }
 
-// `vbw config`'s lines as { key: { value, note } }: 'profile: balanced',
-// 'check_jobs: 6 (default: ...)', 'command_timeout: 3600 seconds', 'model.dev: sonnet',
-// and the machine limit line as the note of check_jobs.
+// `vbw config`'s lines as { key: { value, note, source } }: 'profile: balanced',
+// 'check_jobs: 6 (default: ...)', 'command_timeout: 3600 seconds', 'model.dev: sonnet (user)',
+// and the machine limit line as the note of check_jobs. A trailing (profile), (user), (project)
+// or (clone) is where the value comes from. A line without one has no source.
+const SOURCE = / \((profile|user|project|clone)\)$/
 export function parseConfig(text) {
   const out = {}
   for (const line of String(typeof text === 'string' ? text : '').split('\n')) {
     const m = /^([a-z_.]+): (.*)$/.exec(line.trim())
     if (!m) continue
     if (m[1] === 'machine limit') continue
-    const [, key, rest] = m
+    const [, key, full] = m
+    const src = SOURCE.exec(full)
+    const rest = src ? full.slice(0, src.index) : full
     const num = key === 'mcp' ? null : /^(\d+)\b\s*(.*)$/.exec(rest)
     out[key] = num ? { value: num[1], note: num[2].replace(/^\((.*)\)$/, '$1') } : { value: rest.trim(), note: '' }
+    if (src) out[key].source = src[1]
   }
   const limit = /^machine limit: (\d+)\b/m.exec(String(text || ''))
   if (limit && out.check_jobs) out.check_jobs.limit = 'machine limit ' + limit[1]
@@ -180,16 +185,15 @@ const flashing = (s, now) => isObj(s) && isObj(s.saved) && Number.isFinite(s.sav
 // What the redraw check compares: the state and whether the flash still shows.
 export const settingsSig = (s, now) => [isObj(s) ? s.values : null, isObj(s) ? s.statusline : null, isObj(s) ? s.refused : null, isObj(s) ? s.error : null, flashing(s, now) ? s.saved.key : null]
 
-// settingsModel({ settings, record, now }) -> { rows: [{ key, value, note, mine, choices|number,
-// saved, refused }], error, reading }. `record` only says which models the user set (record.settings.models,
-// read-only); every value is the kernel's.
+// settingsModel({ settings, now }) -> { rows: [{ key, value, note, mine, yours, choices|number,
+// saved, refused }], error, reading }. Every value and its source is the kernel's: mine is a model
+// the project set, yours one of the user defaults, which a press never edits (it sets the project's).
 export function settingsModel(input) {
   try {
-    const { settings, record, now, fresh, motion } = isObj(input) ? input : {}
+    const { settings, now, fresh, motion } = isObj(input) ? input : {}
     const marks = isObj(fresh) ? fresh : {}
     const s = isObj(settings) ? settings : null
     if (!s || !isObj(s.values)) return { rows: [], error: s && s.error ? s.error : null, reading: !s || !s.error }
-    const mine = isObj(record) && isObj(record.settings) && isObj(record.settings.models) ? record.settings.models : {}
     const rows = []
     for (const r of ROWS) {
       const got = r.key === 'statusline' ? s.statusline : s.values[r.key]
@@ -199,7 +203,8 @@ export function settingsModel(input) {
       rows.push({
         key: r.key, value: value === 'null' && r.number ? 'not set' : value,
         note: [r.key === 'check_jobs' ? got.limit : null, r.readonly || null, r.scope ? r.scope : null, r.key === 'auto' || r.key === 'interview.kept' ? str(got.note) : null].filter(Boolean).join(' · '),
-        mine: Boolean(r.role && r.key.startsWith('model.') && str(mine[r.role])), role: r.role || null, label: r.label || r.role || r.key, status: Boolean(r.status),
+        mine: Boolean(r.role && r.key.startsWith('model.') && got.source === 'project'),
+        yours: Boolean(r.role && r.key.startsWith('model.') && got.source === 'user'), role: r.role || null, label: r.label || r.role || r.key, status: Boolean(r.status),
         ...(r.readonly ? { readonly: true } : {}),
         ...(r.choices ? { choices: r.choices } : {}),
         ...(r.number ? { number: { ...r.number, at: n } } : {}),
@@ -282,6 +287,7 @@ export function renderSettings(ui, model, act) {
         h(Box, { key: 'controls', flexDirection: 'row', flexWrap: 'wrap', columnGap: 2, flexShrink: 1 },
           ...controls,
           r.mine ? h(Text, { key: 'mine', dimColor: true }, '(set by you)') : null,
+          r.yours ? h(Text, { key: 'yours', dimColor: true }, '(your default)') : null,
           r.saved ? h(Text, { key: 'saved', color: done }, STATE_MARKS.done + ' saved') : null,
           r.fresh ? newMark(Text, m.motion) : null)),
       r.note ? under('note', h(Text, { key: 'note', dimColor: true }, r.note)) : null,

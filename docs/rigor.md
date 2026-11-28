@@ -165,7 +165,7 @@ profile:
 `quality` runs Dev on Opus from `standard` up and QA at `deep` for both upper
 tiers; `budget` runs `express` Dev on Haiku and `standard` QA at `quick`. Read the
 file for the exact table. The Lead, Scout and Architect take their models from
-`plugin/lib/profiles.json` (`vbw config models` prints them). Your own model overrides (`vbw config set model.dev opus`) win over the table.
+`plugin/lib/profiles.json` (`vbw config models` prints them). Your own model overrides win over the table: the project's (`vbw config set model.dev opus`) and, under them, your user defaults (`vbw config set --user model.dev opus`, docs/workflows.md).
 
 The Lead plans on that model. The step that closes each run runs on Haiku in every profile, separate from the Lead's model (`model.lead`).
 

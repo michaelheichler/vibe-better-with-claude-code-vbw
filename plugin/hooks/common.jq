@@ -115,9 +115,13 @@ def covers($p): . as $e | $e == $p or $e == $p + "/" or (($e | endswith("/")) an
 # definition of what a planning run may write besides .vbw/ (R75).
 def test_path: test("(^|/)(tests?|spec|__tests__)/|(^|/)t/.*\\.t$") or (basename | test("[._](test|spec)\\.|^test_.*\\.py$"));
 
-def test_author_setting($settings):
-  (try ($settings | fromjson | objects | .test_author | strings
-    | select(test("\\A(?!vbw:)([A-Za-z0-9._-]+:)?[A-Za-z0-9._-]+\\z"))) catch null) // null;
+# The regex copies lib/defaults.jq test_author_ok, because this module includes no other (jqlang/jq#3636).
+def test_author_setting($settings; $defaults):
+  def ok: type == "string" and test("\\A(?!vbw:)(?!none\\z)([A-Za-z0-9._-]+:)?[A-Za-z0-9._-]+\\z");
+  ([try ($settings | fromjson | objects | .test_author) catch empty][0]) as $c
+  | if $c == false then null
+    elif $c | ok then $c
+    else [try ($defaults | fromjson | objects | .test_author) catch empty][0] | if ok then . else null end end;
 
 def protected_reason: "\(.) is a protected check file: a protected check file is never edited during a build\nNext: leave \(.) as it is; the main session changes the check with vbw apply --patch, then the user approves it";
 
@@ -129,7 +133,7 @@ def lease_write_denial($lease; $record; $agent; $author):
     "\(.) cannot be written during a \($lease.kind) run: its agents only read\nNext: leave \(.) as it is; report the change you need in your result for the session that started the run"
   elif scratch_path then empty
   elif $author != null and $agent != $author and (($agent // "") | startswith("vbw:")) and test_path then
-    "\(.) is a test file. This clone's test author (\($author)) writes it.\nNext: leave \(.) unchanged and report the test you need so the workflow can hand it to \($author)"
+    "\(.) is a test file. The test author (\($author)) writes it.\nNext: leave \(.) unchanged and report the test you need so the workflow can hand it to \($author)"
   elif $lease.kind == "plan" and test_path then empty
   # lease.editable of a build run: strengthen_files (lib/record.sh), written by vbw mutate at a survivor
   elif $lease.kind == "build" and (. as $p | any($lease.editable[]?; . == $p)) then empty

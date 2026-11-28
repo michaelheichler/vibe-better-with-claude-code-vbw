@@ -133,7 +133,7 @@ store_raw_settings() {
 # Principle: A test must verify what the code does for its client, never how it does it.
 @test "vbw config lists the stored test_author" {
   "$VBW" config set test_author my.plugin:tests_v2 > /dev/null
-  config_lists_test_author my.plugin:tests_v2
+  config_lists_test_author "my.plugin:tests_v2 (clone)"
 }
 
 # Principle: The test fails when a real bug enters the code it exercises.
@@ -192,8 +192,8 @@ store_raw_settings() {
   set_tests_role
   vbw_run config
   [ "$status" -eq 0 ] || { echo "$output"; false; }
-  printf '%s\n' "$output" | grep -qx "model.tests: opus" || { echo "$output"; false; }
-  printf '%s\n' "$output" | grep -qx "effort.tests: high" || { echo "$output"; false; }
+  printf '%s\n' "$output" | grep -qx "model.tests: opus (clone)" || { echo "$output"; false; }
+  printf '%s\n' "$output" | grep -qx "effort.tests: high (clone)" || { echo "$output"; false; }
 }
 
 # Principle: The test fails when a real bug enters the code it exercises.
