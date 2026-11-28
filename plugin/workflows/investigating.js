@@ -67,9 +67,12 @@ const DONE = {
   },
 }
 
+// TEST_BLOCKERS and TEST_NOTES match the other three workflows word for word because every test author follows one definition (docs/workflows.md).
+const TEST_BLOCKERS = 'Only what stops this task. A write or deletion this task needs that a guard or vbw refused, with its reason copied. Or a check you could not start at all: its command is missing, or it exits before any test runs. Never a failing run, never the limit of one run, never a finding about a file outside this task. [] when none.'
+const TEST_NOTES = 'Findings outside this task: tool reports about other files, such as lint or clean-code findings in imported helpers, and checks you would have run beyond the one allowed. [] when none.'
 const TEST_RESULT = {
   type: 'object',
-  required: ['files', 'cases', 'not_written', 'red_run', 'blockers', 'refused'],
+  required: ['files', 'cases', 'not_written', 'red_run', 'blockers', 'notes', 'refused'],
   properties: {
     refused: REFUSED,
     files: { type: 'array', items: { type: 'string' } },
@@ -78,8 +81,10 @@ const TEST_RESULT = {
     not_written: { type: 'array', items: { type: 'object', required: ['name', 'reason'],
       properties: { name: { type: 'string' }, reason: { type: 'string' } } } },
     red_run: { type: 'object', required: ['command', 'exit', 'tail'],
+      description: 'The first run of the regression test: the real command, exit code and output tail. The bug is not fixed yet, so a good run fails for the bug in the diagnosis.',
       properties: { command: { type: 'string' }, exit: { type: 'integer' }, tail: { type: 'string' } } },
-    blockers: { type: 'array', items: { type: 'string' } },
+    blockers: { type: 'array', description: TEST_BLOCKERS, items: { type: 'string' } },
+    notes: { type: 'array', description: TEST_NOTES, items: { type: 'string' } },
   },
 }
 
@@ -97,9 +102,12 @@ if (fix) {
   const testAuthor = typeof args.test_author === 'string' ? args.test_author.trim() : ''
   let regression = null
   if (testAuthor) {
-    regression = await ask(`Write only the failing regression test for this diagnosis. Do not change production code or commit. Read .vbw/map.md for the project's test conventions if it exists. Add the case to the existing test file for the area. Create a file only when none exists. The first run must fail for the bug in the diagnosis. Report its command, exit code and output tail. For each case, report the behaviour it protects, the regression it catches and the principle it follows. Copy refusals into refused verbatim through their Next: line. Report any write or deletion you cannot make in blockers with the reason and the next step instead of asking a question.\n\nProblem: ${problem}\n\nDiagnosis: ${JSON.stringify(fix)}`,
+    regression = await ask(`Write only the failing regression test for this diagnosis. Do not change production code or commit. Read .vbw/map.md for the project's test conventions if it exists. Add the case to the existing test file for the area. Create a file only when none exists. The first run must fail for the bug in the diagnosis. Report its command, exit code and output tail. For each case, report the behaviour it protects, the regression it catches and the principle it follows. Copy refusals into refused verbatim through their Next: line.\n\nProblem: ${problem}\n\nDiagnosis: ${JSON.stringify(fix)}`,
       Object.assign({ agentType: testAuthor, label: 'tests regression', phase: 'Fix', schema: TEST_RESULT },
         models.tests ? { model: models.tests } : {}, effortOf('tests', 'write')))
+    for (const note of Array.isArray(regression?.notes) ? regression.notes : []) {
+      if (typeof note === 'string' && note.trim()) log(`tests regression: ${note}`)
+    }
     const blockers = regressionBlockers(regression)
     if (blockers.length) return reply({ blocked: { by: 'tests regression', blockers }, regression })
   }

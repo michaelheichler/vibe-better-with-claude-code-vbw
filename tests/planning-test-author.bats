@@ -10,8 +10,8 @@ SCOPE='{"phases":[{"id":"P1","title":"a","reqs":["R1"],"goal":"g","criteria":["c
 BRIEF_A='{"file":"tests/a.bats","checks":[{"id":"C1","run":["bats","-f","R1 a","tests/a.bats"]},{"id":"C3","run":["bats","-f","R1 z","tests/a.bats"]}],"cases":[{"name":"R1.1 the sum is printed","rule":"R1.1","red":"nothing is printed today"}],"superseded":[{"name":"R1 old","action":"delete"}],"conventions":["bats, one file per area"]}'
 BRIEF_B='{"file":"tests/b.bats","checks":[{"id":"C2","run":["bats","tests/b.bats"]}],"cases":[{"name":"R1.2 b case","rule":"R1.2","red":"b is red today"}],"superseded":[],"conventions":["bats, one file per area"]}'
 DRAFT='{"phases":[{"id":"P1","plans":[{"id":"D-plan-77","title":"t"}]}]}'
-TA_A='{"files":["tests/a.bats"],"cases":[{"name":"R1 authored-a","behaviour":"b","regression":"r","principle":"p"}],"not_written":[],"red_run":{"command":"bats tests/a.bats","exit":1,"tail":"not ok"},"blockers":[],"refused":[]}'
-TA_B='{"files":["tests/b.bats"],"cases":[{"name":"R1 authored-b","behaviour":"b","regression":"r","principle":"p"}],"not_written":[],"red_run":{"command":"bats tests/b.bats","exit":1,"tail":"not ok"},"blockers":[],"refused":[]}'
+TA_A='{"files":["tests/a.bats"],"cases":[{"name":"R1 authored-a","behaviour":"b","regression":"r","principle":"p"}],"not_written":[],"red_run":{"command":"bats tests/a.bats","exit":1,"tail":"not ok"},"blockers":[],"notes":[],"refused":[]}'
+TA_B='{"files":["tests/b.bats"],"cases":[{"name":"R1 authored-b","behaviour":"b","regression":"r","principle":"p"}],"not_written":[],"red_run":{"command":"bats tests/b.bats","exit":1,"tail":"not ok"},"blockers":[],"notes":[],"refused":[]}'
 APPLY='{"applied":true,"summary":"s","blockers":[],"refused":[],"rejected":[]}'
 REJECT_A='{"applied":false,"summary":"s","blockers":[],"refused":[],"rejected":[{"file":"tests/a.bats","reason":"the case passes today"}]}'
 REJECT_B='{"applied":false,"summary":"s","blockers":[],"refused":[],"rejected":[{"file":"tests/b.bats","reason":"b passes today"}]}'
@@ -112,7 +112,7 @@ malformed_first_answer_blocks() {
 @test "with no tests model or effort, each test author call runs the configured agent type in the Plan phase, with the result schema and no model or effort" {
   standard
   printf '%s' "$output" | jq -e --arg t "$AUTHOR" '[.calls[] | select(.opts.label | startswith("tests ")) | .opts
-    | .agentType == $t and .phase == "Plan" and (.schema.required | sort) == ["blockers", "cases", "files", "not_written", "red_run", "refused"]
+    | .agentType == $t and .phase == "Plan" and (.schema.required | sort) == ["blockers", "cases", "files", "not_written", "notes", "red_run", "refused"]
       and (has("model") | not) and (has("effort") | not)] == [true, true]' > /dev/null || { echo "$output"; false; }
 }
 
@@ -260,4 +260,43 @@ malformed_first_answer_blocks() {
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   holds '[.calls[].opts.label] == ["architect (scope)", "lead", "tests tests/a.bats", "tests tests/b.bats", "lead (apply)", "close run"]'
   holds '.result.status == "planned"'
+}
+
+NOTE='helper lint finding'
+
+author_schema() {
+  node "$BATS_TEST_DIRNAME/helpers/run-workflow-all.js" "$WF/$1" "$2" "${3:-}" \
+    | jq -c --arg t "$AUTHOR" '[.calls[] | select(.opts.agentType == $t)][0].opts.schema'
+}
+
+# Principle: Check the call count and the arguments of each mocked call.
+@test "the test author schema requires notes and red_run and says what a blocker is" {
+  standard
+  printf '%s' "$output" | jq -e --arg t "$AUTHOR" '[.calls[] | select(.opts.agentType == $t)][0].opts.schema
+    | (.required | index("notes") != null and index("red_run") != null)
+      and (.properties.blockers.description | type == "string" and (gsub("\\s"; "") | length > 0))' > /dev/null || { echo "$output"; false; }
+}
+
+# Principle: The test fails when a real bug enters the code it exercises.
+@test "the four workflows give their test authors the same blockers and notes descriptions" {
+  local p b f i
+  p=$(jq -c --arg t "$AUTHOR" '[.calls[] | select(.opts.agentType == $t)][0].opts.schema' "$BATS_FILE_TMPDIR/standard.json")
+  b=$(author_schema building.js "$(jq -nc --arg t "$AUTHOR" '{plans: ["P1.1"], rigor: {P1: {tier: "standard"}}, test_author: $t}')" \
+    '{"dev P1.1":{"status":"done","summary":"s","notes":[],"refused":[],"survivors":[{"rule":"R1.1","break":"x","files":["src/a.sh"],"check_file":"tests/c1.sh"}]}}')
+  f=$(author_schema fixing.js "$(jq -nc --arg t "$AUTHOR" '{groups: [["F1"]], test_author: $t, qa_fixes: [{id: "F1", req: "R1", finding: "x", checks: ["C1"], check_files: ["tests/a.bats"]}]}')")
+  i=$(author_schema investigating.js "$(jq -nc --arg t "$AUTHOR" '{problem: "p", fix: {root_cause: "r"}, test_author: $t}')")
+  run jq -n --argjson p "$p" --argjson b "$b" --argjson f "$f" --argjson i "$i" -e '[$p, $b, $f, $i]
+    | (map(.properties.blockers.description) | unique) as $d | (map(.properties.notes.description) | unique) as $n
+    | ($d | length) == 1 and ($n | length) == 1
+      and ($d[0] | type == "string" and length > 0) and ($n[0] | type == "string" and length > 0)'
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+}
+
+# Principle: Write an integration test for each happy path through a controller, plus each edge case that no unit test reaches.
+@test "test author notes with a failing red run and no blocker reach lead (apply) and the log, and the plan applies" {
+  run hand_off "$(jq -nc --argjson a "$TA_A" --arg n "$NOTE" '{"tests tests/a.bats": ($a + {notes: [$n]})}')"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  printf '%s' "$output" | jq -e --arg n "$NOTE" '([.calls[] | select(.opts.label == "lead (apply)")][0].prompt | contains($n))
+    and any(.logs[]; contains("tests/a.bats") and contains($n))
+    and .result.status == "planned"' > /dev/null || { echo "$output"; false; }
 }

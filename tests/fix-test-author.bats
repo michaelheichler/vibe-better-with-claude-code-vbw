@@ -9,7 +9,7 @@ DEV='{"status":"done","summary":"s","notes":[],"refused":[]}'
 ALL='{\"open\":false,\"recorded\":{\"F1\":true,\"F2\":true,\"F3\":true}}'
 OK='{"fixdone":"ran","closed":["F1","F2","F3"],"open":[],"approval":[],"ended":true,"recorded":true,"report":"all recorded; run ended","state":"'"$ALL"'","refused":[]}'
 CASES='[{"name":"wrong password is refused","behaviour":"a wrong password is refused","regression":"any password logs in","principle":"p"}]'
-TA='{"files":["tests/a.bats"],"cases":'"$CASES"',"not_written":[],"red_run":{"command":"bats tests/a.bats","exit":1,"tail":"1 failing"},"blockers":[],"refused":[]}'
+TA='{"files":["tests/a.bats"],"cases":'"$CASES"',"not_written":[],"red_run":{"command":"bats tests/a.bats","exit":1,"tail":"1 failing"},"blockers":[],"notes":[],"refused":[]}'
 ONE='[["F1"]]'
 NONE='{}'
 QA='[{"id":"F1","req":"R1","finding":"login accepted any password","checks":["C1"],"check_files":["tests/a.bats"]}]'
@@ -77,7 +77,7 @@ held_without_dev() {
   run wf "$args" "$(responses "$(jq -nc --argjson ta "$TA" '{"tests F1": $ta}')")"
   printf '%s' "$output" | jq -e --arg t "$T" '([.calls[] | select(.opts.agentType == $t)][0].opts // {}) as $o
     | ($o | keys) == ["agentType","label","phase","schema"]
-    and $o.schema.required == ["files","cases","not_written","red_run","blockers","refused"]
+    and ($o.schema.required | sort) == (["files","cases","not_written","red_run","blockers","notes","refused"] | sort)
     and $o.schema.properties.cases.items.required == ["name","behaviour","regression","principle"]
     and $o.schema.properties.red_run.required == ["command","exit","tail"]' || { echo "$output"; false; }
 }
@@ -134,7 +134,7 @@ held_without_dev() {
 # Principle: For a text-producing function, assert on a transformation of the input.
 @test "red: a test author blocker reaches the result and the log verbatim, and no Dev runs" {
   local ta
-  ta=$(jq -nc '{files: [], cases: [], not_written: [], red_run: {command: "", exit: 0, tail: "no case written"}, blockers: ["may not delete tests/old.bats"], refused: []}')
+  ta=$(jq -nc '{files: [], cases: [], not_written: [], red_run: {command: "", exit: 0, tail: "no case written"}, blockers: ["may not delete tests/old.bats"], notes: [], refused: []}')
   run wf "$(with_author)" "$(responses "$(jq -nc --argjson ta "$ta" '{"tests F1": $ta}')")"
   printf '%s' "$output" | jq -e '.result.results[0].test_author.blockers == ["may not delete tests/old.bats"]
     and any(.logs[]; contains("may not delete tests/old.bats"))
@@ -199,4 +199,24 @@ qa_fix_next() {
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   printf '%s' "$output" | jq -e '.action == "fix" and .detail.groups == [["F1","F2"]]' || { echo "$output"; false; }
   printf '%s' "$output" | jq -e '.detail.qa_fixes == [{"id":"F1","req":"R1","finding":"login accepted any password","checks":["C1","C3"],"check_files":["tests/pay.sh"]}]' || { echo "$output"; false; }
+}
+
+# Principle: Check the call count and the arguments of each mocked call.
+@test "red: the test author schema requires notes and red_run and says what a blocker is" {
+  run wf "$(with_author)" "$(responses "$(jq -nc --argjson ta "$TA" '{"tests F1": $ta}')")"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  printf '%s' "$output" | jq -e --arg t "$T" '[.calls[] | select(.opts.agentType == $t)][0].opts.schema
+    | (.required | index("notes") != null and index("red_run") != null)
+      and (.properties.blockers.description | type == "string" and (gsub("\\s"; "") | length > 0))' || { echo "$output"; false; }
+}
+
+# Principle: Act, then check the state of the system under test or its collaborators through the public API.
+@test "red: test author notes leave the Dev running, and the result's hand-off and the log hold them" {
+  local n='helper lint finding'
+  run wf "$(with_author)" "$(responses "$(jq -nc --argjson ta "$TA" --arg n "$n" '{"tests F1": ($ta + {notes: [$n]})}')")"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  printf '%s' "$output" | jq -e --arg n "$n" '[.calls[].opts.label] == ["tests F1","F1","close run"]
+    and .result.results[0].status == "done"
+    and .result.results[0].test_author.notes == [$n]
+    and any(.logs[]; contains($n))' || { echo "$output"; false; }
 }

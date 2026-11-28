@@ -189,9 +189,12 @@ const PLAN_BRIEFS = {
     choices: PLAN_RESULT.properties.choices,
   },
 }
+// TEST_BLOCKERS and TEST_NOTES match the other three workflows word for word because every test author follows one definition (docs/workflows.md).
+const TEST_BLOCKERS = 'Only what stops this task. A write or deletion this task needs that a guard or vbw refused, with its reason copied. Or a check you could not start at all: its command is missing, or it exits before any test runs. Never a failing run, never the limit of one run, never a finding about a file outside this task. [] when none.'
+const TEST_NOTES = 'Findings outside this task: tool reports about other files, such as lint or clean-code findings in imported helpers, and checks you would have run beyond the one allowed. [] when none.'
 const TEST_RESULT = {
   type: 'object',
-  required: ['files', 'cases', 'not_written', 'red_run', 'blockers', 'refused'],
+  required: ['files', 'cases', 'not_written', 'red_run', 'blockers', 'notes', 'refused'],
   properties: {
     refused: REFUSED,
     files: { type: 'array', items: { type: 'string' } },
@@ -200,8 +203,10 @@ const TEST_RESULT = {
     not_written: { type: 'array', items: { type: 'object', required: ['name', 'reason'],
       properties: { name: { type: 'string' }, reason: { type: 'string' } } } },
     red_run: { type: 'object', required: ['command', 'exit', 'tail'],
+      description: 'The one run of a listed check with its own argv: the real command, exit code and output tail. The product code is still missing, so a good run fails for the reason the brief gives.',
       properties: { command: { type: 'string' }, exit: { type: 'integer' }, tail: { type: 'string' } } },
-    blockers: { type: 'array', items: { type: 'string' } },
+    blockers: { type: 'array', description: TEST_BLOCKERS, items: { type: 'string' } },
+    notes: { type: 'array', description: TEST_NOTES, items: { type: 'string' } },
   },
 }
 const PLAN_APPLY = {
@@ -218,7 +223,7 @@ const handoffBlocked = blockers => ({ applied: false, summary: 'Planning could n
 
 const writeChecks = (pending, testAuthor) => pipeline(pending, ({ brief, reason }) =>
   ask(`Write or update tests only in ${brief.file} using this brief:\n${JSON.stringify(brief)}
-\nApply the project's formatter and linter only to this file. Return the cases you could not write in not_written. Report an edit or deletion you cannot make as a blocker, not a question. Run one listed check once using its argv, and report the real command, exit code and output tail in red_run. If you cannot run it, report a blocker rather than inventing a result.${reason === undefined ? '' : `\n\nThe Lead's rejection reason:\n${reason}`}`,
+\nApply the project's formatter and linter only to this file. Return the cases you could not write in not_written. Run one listed check once using its argv, and report the real command, exit code and output tail in red_run.${reason === undefined ? '' : `\n\nThe Lead's rejection reason:\n${reason}`}`,
     Object.assign({ agentType: testAuthor, label: `tests ${brief.file}`, phase: 'Plan', schema: TEST_RESULT },
       models.tests ? { model: models.tests } : {}, effortFor('tests', 'write'))))
 
@@ -252,6 +257,7 @@ const handOff = async (planContext, testAuthor) => {
       const answer = answers[i]
       if (!answer) return [`tests ${brief.file}: the test author returned no answer`]
       results[brief.file] = answer
+      for (const note of strings(answer.notes)) log(`tests ${brief.file}: ${note}`)
       return strings(answer.blockers).map(text => `tests ${brief.file}: ${text}`)
     })
     if (blockers.length) return handoffBlocked(blockers)

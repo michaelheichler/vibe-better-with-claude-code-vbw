@@ -7,7 +7,7 @@ BUILDING="$PLUGIN_ROOT/workflows/building.js"
 TA='adw-light:adw-test-writer'
 BASE='{"plans":["P1.1"],"rigor":{"P1":{"tier":"standard"}},"session":"s"}'
 S1='[{"rule":"R1.1","break":"return true always","files":["src/pay.sh"],"check_file":"tests/c1.sh"}]'
-TAOK='{"files":["tests/c1.sh"],"cases":[{"name":"pays","behaviour":"b","regression":"r","principle":"p"}],"not_written":[],"red_run":{"command":"sh tests/c1.sh","exit":0,"tail":"ok"},"blockers":[],"refused":[]}'
+TAOK='{"files":["tests/c1.sh"],"cases":[{"name":"pays","behaviour":"b","regression":"r","principle":"p"}],"not_written":[],"red_run":{"command":"sh tests/c1.sh","exit":0,"tail":"ok"},"blockers":[],"notes":[],"refused":[]}'
 CLOSE='{"ended":true,"recorded":true,"report":"all recorded; run ended","state":"{\"open\":false,\"recorded\":{\"P1.1\":true,\"P1.2\":true}}","refused":[]}'
 
 dev_says() { jq -nc --argjson s "$1" --arg n "$2" '{status: "done", summary: "s", notes: [$n], refused: [], survivors: $s}'; }
@@ -74,7 +74,7 @@ set_args() { jq -nc --arg t "$TA" --argjson x "$1" '{test_author: $t} + $x'; }
     ([.calls[] | select(.opts.label == "tests P1.1 tests/c1.sh")] | length == 1)
     and ([.calls[] | select(.opts.label == "tests P1.1 tests/c1.sh")][0].opts
       | (keys == ["agentType", "label", "phase", "schema"])
-      and ((.schema.required | sort) == (["files", "cases", "not_written", "red_run", "blockers", "refused"] | sort)))
+      and ((.schema.required | sort) == (["files", "cases", "not_written", "red_run", "blockers", "notes", "refused"] | sort)))
     and ([.calls[] | select(.opts.label == "dev (rerun 1) P1.1")][0].opts | .model == "sonnet" and .effort == "high")' || { echo "$output"; false; }
 }
 
@@ -211,4 +211,27 @@ set_args() { jq -nc --arg t "$TA" --argjson x "$1" '{test_author: $t} + $x'; }
     '{"dev P1.1": $d, "tests P1.1 tests/c1.sh": $t}')"
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   printf '%s' "$output" | jq -e '(.result.results[0].status == "interrupted") and (.result.complete == false)' || { echo "$output"; false; }
+}
+
+# Principle: Check the call count and the arguments of each mocked call.
+@test "set: the test author schema requires notes and red_run and says what a blocker is" {
+  run build "$(set_args '{}')" "$(jq -nc --argjson d "$(dev_says "$S1" first)" --argjson t "$TAOK" --argjson e "$(dev_says '[]' second)" \
+    '{"dev P1.1": $d, "tests P1.1 tests/c1.sh": $t, "dev (rerun 1) P1.1": $e}')"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  printf '%s' "$output" | jq -e --arg t "$TA" '[.calls[] | select(.opts.agentType == $t)][0].opts.schema
+    | (.required | index("notes") != null and index("red_run") != null)
+      and (.properties.blockers.description | type == "string" and (gsub("\\s"; "") | length > 0))' || { echo "$output"; false; }
+}
+
+# Principle: Act, then check the state of the system under test or its collaborators through the public API.
+@test "set: test author notes reach the rerun and the plan notes, and the plan ends done" {
+  local n='helper lint finding'
+  run build "$(set_args '{}')" "$(jq -nc --argjson d "$(dev_says "$S1" first)" --argjson t "$TAOK" --arg n "$n" --argjson e "$(dev_says '[]' second)" \
+    '{"dev P1.1": $d, "tests P1.1 tests/c1.sh": ($t | .notes = [$n]), "dev (rerun 1) P1.1": $e}')"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  printf '%s' "$output" | jq -e --arg n "$n" '
+    ([.calls[].opts.label] == ["dev P1.1", "tests P1.1 tests/c1.sh", "dev (rerun 1) P1.1", "close run"])
+    and ([.calls[] | select(.opts.label == "dev (rerun 1) P1.1")][0].prompt | contains($n))
+    and ([.result.results[0].notes[] | select(contains($n))] | length > 0)
+    and (.result.results[0].status == "done")' || { echo "$output"; false; }
 }
