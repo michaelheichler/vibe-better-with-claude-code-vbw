@@ -16,6 +16,12 @@ const REFUSED = {
 // The project folder (args.root: vbw next --json or vbw root). A session started in a subfolder
 // starts its agents there, so each agent is told where the project's paths are.
 const projectRoot = (args && typeof args === 'object' && typeof args.root === 'string' && args.root) || ''
+const rootSlash = projectRoot.replace(/\/+$/, '') + '/'
+const projectPath = f => {
+  if (typeof f !== 'string') return f
+  const p = f.trim()
+  return (projectRoot && p.startsWith(rootSlash) ? p.slice(rootSlash.length) : p).replace(/^(\.\/)+/, '')
+}
 const where = projectRoot ? `\n\nThe project folder is ${projectRoot}. Every path VBW names (plan and check files, .vbw/...) is relative to it, whatever folder you start in: give file tools and shell redirects absolute paths under it, and run other shell commands from it (cd "${projectRoot}" && ...).` : ''
 const refused = []
 const ask = async (prompt, o) => {
@@ -95,9 +101,20 @@ const BUILD_SURVIVORS = {
   properties: { ...BUILD_RESULT.properties, survivors: SURVIVORS },
 }
 
+// TEST_BLOCKERS and TEST_NOTES match the other three workflows word for word because every test author follows one definition (docs/workflows.md).
+const TEST_BLOCKERS = {
+  type: 'array',
+  description: 'Only what stops this task. A write or deletion this task needs that a guard or vbw refused, with its reason copied. Or a check you could not start at all: its command is missing, or it exits before any test runs. Never a failing run, never the limit of one run, never a finding about a file outside this task. [] when none.',
+  items: { type: 'string' },
+}
+const TEST_NOTES = {
+  type: 'array',
+  description: 'Findings outside this task: tool reports about other files, such as lint or clean-code findings in imported helpers, and checks you would have run beyond the one allowed. [] when none.',
+  items: { type: 'string' },
+}
 const TEST_RESULT = {
   type: 'object',
-  required: ['files', 'cases', 'not_written', 'red_run', 'blockers', 'refused'],
+  required: ['files', 'cases', 'not_written', 'red_run', 'blockers', 'notes', 'refused'],
   properties: {
     refused: REFUSED,
     files: { type: 'array', items: { type: 'string' } },
@@ -106,10 +123,13 @@ const TEST_RESULT = {
     not_written: { type: 'array', items: { type: 'object', required: ['name', 'reason'],
       properties: { name: { type: 'string' }, reason: { type: 'string' } } } },
     red_run: { type: 'object', required: ['command', 'exit', 'tail'],
+      description: 'The one run of the check command on the unbroken code: the real command, exit code and output tail. A good run passes with exit 0. The build agent gives the red proof by repeating the break.',
       properties: { command: { type: 'string' }, exit: { type: 'integer' }, tail: { type: 'string' } } },
-    blockers: { type: 'array', items: { type: 'string' } },
+    blockers: TEST_BLOCKERS,
+    notes: TEST_NOTES,
   },
 }
+const notesOf = result => Array.isArray(result?.notes) ? result.notes.filter(note => typeof note === 'string' && note.trim()) : []
 
 // The run's own last step (R78, R81): confirm what the agents recorded, say plainly
 // what was not, and end the run. Only when the router passed args.session.
@@ -167,21 +187,23 @@ const strengthen = async (id, file, breaks) => {
 Make the check fail on these breaks without weakening any existing assertion:
 ${breaks.map(describeBreak).join('\n')}
 
-Do not edit other files, re-create a break, or run vbw commit. Edits to this check file wait for one approval. Run its check command once on the unbroken code. Report the command, exit code (expected 0), and output tail in red_run. The build agent will supply the red proof by repeating the break with vbw mutate. Report any deletion you may not make in blockers instead of asking for permission to delete it.${voice}`,
+Do not edit other files, re-create a break, or run vbw commit. Edits to this check file wait for one approval. Run its check command once on the unbroken code. Report the command, exit code (expected 0), and output tail in red_run. The build agent will supply the red proof by repeating the break with vbw mutate.${voice}`,
     Object.assign({ agentType: testAuthor, label: `tests ${id} ${file}`, phase: 'Build', schema: TEST_RESULT },
       models.tests ? { model: models.tests } : {}, effortOf('tests', 'write')))
+  const notes = notesOf(result).map(note => `tests ${id} ${file}: ${note}`)
   const blockers = result?.blockers || []
   if (!result || blockers.length || !result.files?.length) {
-    return { file, failures: blockers.length ? blockers : [result ? 'the test author reported no changed files' : 'the test author stopped without reporting'] }
+    return { file, notes, failures: blockers.length ? blockers : [result ? 'the test author reported no changed files' : 'the test author stopped without reporting'] }
   }
-  return { file, breaks, result }
+  return { file, notes, breaks, result }
 }
 
 const handOffRound = async (id, survivors) => {
   const byFile = new Map()
   const failures = []
   for (const entry of survivors) {
-    const { rule, check_file: file } = entry || {}
+    const { rule, check_file } = entry || {}
+    const file = projectPath(check_file)
     if (typeof file !== 'string' || !file.trim()) {
       failures.push(`not strengthened: (no check file): survivor ${rule || '(unknown rule)'} names no check file`)
     } else if (typeof rule !== 'string' || !rule.trim()) {
@@ -192,16 +214,19 @@ const handOffRound = async (id, survivors) => {
     }
   }
   const handed = []
+  const notes = []
   for (const handoff of await Promise.all([...byFile].map(([file, breaks]) => strengthen(id, file, breaks)))) {
+    notes.push(...handoff.notes)
     if (handoff.failures) failures.push(...handoff.failures.map(reason => `not strengthened: ${handoff.file}: ${reason}`))
     else handed.push(handoff)
   }
-  return { handed, failures }
+  return { handed, failures, notes }
 }
 
-const rerunPrompt = (id, round, handed, failures) => {
+const rerunPrompt = (id, round, handed, failures, notes) => {
   const reports = handed.map(({ file, breaks, result }) => `Strengthened ${file}. Reported files: ${JSON.stringify(result.files)}. Run on unbroken code: ${result.red_run?.command} (exit ${result.red_run?.exit}).
 ${breaks.map(describeBreak).join('\n')}`).join('\n\n')
+  const authorNotes = notes.length ? `\nThe test author's notes on findings outside its task, already kept in this plan's notes:\n${notes.join('\n')}` : ''
   const repeat = handed.length ? `First commit each strengthened check file with vbw commit ${id} "<msg>" <check file>. If there is nothing to commit for a file, block the plan and report why instead of repeating a break against the same committed tree. Re-create only the listed breaks and run vbw mutate ${id} <rule> "<same break>" <files> for each one. Keep the original check selection. Edit each break out right after vbw mutate. In notes, say that the strengthened files wait for one approval.` : ''
   const finish = failures.length
     ? `Do not repeat breaks for the failed handoffs. Run vbw plan block ${id} with these reasons as written:
@@ -212,20 +237,20 @@ ${failures.join('\n')}`
   return `Execute VBW plan ${id}. Start with: vbw show plan ${id}; then ${SINCE(id)}
 
 This is mutation handoff round ${round} of ${MUTATION_ROUNDS}. Do not repeat the build tasks or write or edit test or check files. Return [] in survivors if none remain.
-${reports}
+${reports}${authorNotes}
 ${repeat}
 ${finish}${voice}`
 }
 
 const handOff = async (id, role, m, built) => {
   for (let round = 1; round <= MUTATION_ROUNDS; round++) {
-    const { handed, failures } = await handOffRound(id, survivorsOf(built))
+    const { handed, failures, notes } = await handOffRound(id, survivorsOf(built))
     for (const reason of failures) log(`${id}: ${reason}`)
-    const rerun = await ask(rerunPrompt(id, round, handed, failures),
+    const rerun = await ask(rerunPrompt(id, round, handed, failures, notes),
       Object.assign({ agentType: `vbw:${role}`, label: `${role} (rerun ${round}) ${id}`, phase: 'Build', schema: BUILD_SURVIVORS },
         m ? { model: m } : {}, effortOf(role, 'build')))
-    if (!rerun) return null
-    built = { ...rerun, notes: [...(built.notes || []), ...(rerun.notes || [])] }
+    if (!rerun) return { status: 'interrupted', summary: `${role} (rerun ${round}) stopped before reporting`, notes: [...(built.notes || []), ...notes] }
+    built = { ...rerun, notes: [...(built.notes || []), ...notes, ...(rerun.notes || [])] }
     if (failures.length) return { ...built, status: 'blocked', notes: [...built.notes, ...failures] }
     const remaining = survivorsOf(built)
     if (!remaining.length) return built

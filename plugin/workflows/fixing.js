@@ -87,9 +87,20 @@ const FIX_RESULT = {
   },
 }
 
+// TEST_BLOCKERS and TEST_NOTES match the other three workflows word for word because every test author follows one definition (docs/workflows.md).
+const TEST_BLOCKERS = {
+  type: 'array',
+  description: 'Only what stops this task. A write or deletion this task needs that a guard or vbw refused, with its reason copied. Or a check you could not start at all: its command is missing, or it exits before any test runs. Never a failing run, never the limit of one run, never a finding about a file outside this task. [] when none.',
+  items: { type: 'string' },
+}
+const TEST_NOTES = {
+  type: 'array',
+  description: 'Findings outside this task: tool reports about other files, such as lint or clean-code findings in imported helpers, and checks you would have run beyond the one allowed. [] when none.',
+  items: { type: 'string' },
+}
 const TEST_RESULT = {
   type: 'object',
-  required: ['files', 'cases', 'not_written', 'red_run', 'blockers', 'refused'],
+  required: ['files', 'cases', 'not_written', 'red_run', 'blockers', 'notes', 'refused'],
   properties: {
     refused: REFUSED,
     files: { type: 'array', items: { type: 'string' } },
@@ -98,10 +109,13 @@ const TEST_RESULT = {
     not_written: { type: 'array', items: { type: 'object', required: ['name', 'reason'],
       properties: { name: { type: 'string' }, reason: { type: 'string' } } } },
     red_run: { type: 'object', required: ['command', 'exit', 'tail'],
+      description: 'The run of the focused test command you authored: the real command, exit code and output tail. The Dev has not fixed the code yet, so a good run fails for the finding, not for a setup error.',
       properties: { command: { type: 'string' }, exit: { type: 'integer' }, tail: { type: 'string' } } },
-    blockers: { type: 'array', items: { type: 'string' } },
+    blockers: TEST_BLOCKERS,
+    notes: TEST_NOTES,
   },
 }
+const notesOf = result => Array.isArray(result?.notes) ? result.notes.filter(note => typeof note === 'string' && note.trim()) : []
 
 // The round's one vbw fix done (R182), run after every Dev has returned, for the fixes whose Dev
 // reported done. It may outlast one shell command's 10-minute limit.
@@ -162,9 +176,9 @@ const testAuthorPrompt = qa => [
   JSON.stringify(qa),
   'Read each fix with vbw show fix FIX --json and follow the test conventions in .vbw/map.md.',
   'Use a listed check file and run its check with vbw check CHECK. If none is listed or the guard refuses a shared file, write a new test file. Run the focused test command you authored before registering the file with vbw fix check FIX. Pass a check document with run and files on stdin.',
-  "Do not run the project's test command or quick command. Report the command, exit status and output tail that show the new regression case failing for the finding, not for a setup error. If you could not run it, return an empty command, exit 0 and the reason in tail.",
+  "Do not run the project's test command or quick command. Report the command, exit status and output tail that show the new regression case failing for the finding, not for a setup error.",
   'Commit the test files with vbw commit --fix FIX MSG FILE... for the corresponding fix. The files wait for one user approval before proof. Never approve them yourself.',
-  'Leave product code to the Dev. Never weaken an assertion. Edit or delete a superseded case instead of adding a duplicate. Report any write you cannot make in blockers rather than asking a question.',
+  'Leave product code to the Dev. Never weaken an assertion. Edit or delete a superseded case instead of adding a duplicate.',
 ].join('\n') + voice
 const handoffFacts = handoff => ` ${handoff.by} already committed the regression cases: ${JSON.stringify({ files: handoff.files, cases: handoff.cases.map(c => c.name) })}. The test files wait for one user approval before proof. Run only the existing checks for your fixes. A newly registered check waits for approval and its waiting status is not a test failure. Do not write, edit or commit any test file. Commit code only through its plan with vbw commit PLAN. If the fix needs a test change, return status blocked and put the requested change and its QA finding in notes.`
 const devAsk = (ids, handoff) => ask((ids.length === 1
@@ -189,15 +203,18 @@ const runGroup = async ids => {
   const authored = await ask(testAuthorPrompt(qa),
     Object.assign({ agentType: testAuthor, label: `tests ${ids.join('+')}`, phase: 'Fix', schema: TEST_RESULT },
       models.tests ? { model: models.tests } : {}, effortOf('tests', 'write')))
+  const notes = notesOf(authored)
+  for (const note of notes) log(`tests ${ids.join('+')}: ${note}`)
   const reason = heldReason(authored)
   if (reason) {
     const why = `${testAuthor}: ${reason}`
-    return { status: 'blocked', summary: why, notes: [], why, test_author: Object.assign({}, authored, { by: testAuthor }) }
+    return { status: 'blocked', summary: why, notes: [], why, test_author: Object.assign({}, authored, { by: testAuthor, notes }) }
   }
   const { files, cases, red_run } = authored
-  const handoff = { by: testAuthor, files, cases, red_run }
+  const handoff = { by: testAuthor, files, cases, red_run, notes }
   const dev = await devAsk(ids, handoff)
-  return dev && Object.assign({}, dev, { test_author: handoff })
+  if (!dev) return { status: 'interrupted', summary: 'the Dev stopped before reporting', notes: [], test_author: handoff }
+  return Object.assign({}, dev, { test_author: handoff })
 }
 const results = await pipeline(groups, runGroup)
 

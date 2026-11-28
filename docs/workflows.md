@@ -433,9 +433,12 @@ makes no extra call.
 
 For each plan with survivors, the workflow groups them by check file and starts
 one test author per file, all at the same time, labelled `tests <plan> <file>`.
-The test author writes only that file. Its `red_run` is the check's own run on
-the unbroken code, where it should pass (exit 0). It does not show that the check
-catches the break.
+It reads each check file as a path inside the project folder. An absolute path
+under `args.root`, a leading `./` and the relative path group as one file under
+its relative path. The workflow cuts the folder first and then every leading
+`./`, so `<root>/./tests/c1.sh` groups with `tests/c1.sh` too. The test author writes only that file. Its `red_run` is the
+check's own run on the unbroken code, where it should pass (exit 0). It does not
+show that the check catches the break.
 
 The workflow then reruns the plan's Dev or Docs once, labelled
 `dev (rerun <round>) <plan>` or `docs (rerun <round>) <plan>`. The rerun commits
@@ -958,6 +961,50 @@ nothing or reports a blocker gives `tests <file>: <text>`. A Lead that reports
 blockers, returns no draft or no brief list, gives a brief without a file, or
 gives two briefs for one file does the same. Without `test_author`, one `lead`
 call writes the checks and applies the plan.
+
+The workflow reads each brief file and each rejected file as a path inside the
+project folder (`args.root`). It cuts the folder first and then every leading
+`./`, so `<root>/tests/a.bats`, `<root>/./tests/a.bats`, `././tests/a.bats` and
+`tests/a.bats` all name one file, labelled `tests tests/a.bats`. A path outside
+the folder stays as given. Its rejection blocks planning
+(`tests <file>: rejected outside this round: <reason>`).
+
+## What a test author returns
+
+The four hand-offs (planning, mutation survivors, QA fixes and debugging) give the
+test author one result schema. The schema itself says what each field means, so
+the task text holds only the steps. Every hand-off uses the same words for
+`blockers` and `notes`.
+
+- **`blockers`** lists only what stops the task. That is a write or deletion the
+  task needs that a guard or `vbw` refused, with the reason copied, or a check
+  that could not start at all because its command is missing or it exits before
+  any test runs. A failing run is no blocker, and neither is the limit of one run
+  or a finding about a file outside the task. Any blocker still stops the
+  hand-off, as each section above describes.
+- **`notes`** lists findings outside the task, such as lint or clean-code reports
+  about imported helpers, and checks the author would have run beyond the one
+  allowed. Notes never stop a hand-off.
+- **`red_run`** is the one run the author made, and a good run differs by
+  workflow. In planning and debugging it fails, because the product code or the
+  fix does not exist yet. In a fix round it fails for the QA finding, not for a
+  setup error. For a mutation survivor it passes with exit 0 on the unbroken
+  code, and the Dev's repeated break gives the red proof.
+
+Each workflow keeps the notes where the next reader sees them.
+
+| Workflow | Where the notes go |
+|---|---|
+| `vbw:planning` | in the hand-off data `lead (apply)` reads, and in the log as `tests <file>: <note>` |
+| `vbw:building` | in the rerun's task and in the plan's `notes`, as `tests <plan> <file>: <note>` |
+| `vbw:fixing` | in the group's `test_author` result as `notes`, and in the log as `tests F1+F3: <note>` |
+| `vbw:investigating` | in the returned `regression` result, and in the log as `tests regression: <note>` |
+
+Notes outlast a retry and a stopped agent. A planning file sent back keeps the
+notes of every round, while its latest cases and run replace the earlier ones.
+When a building rerun or a fixing Dev stops before reporting, the result reads
+`interrupted` and still holds the notes, in the plan's `notes` for building and
+in the group's `test_author` for fixing.
 
 ## One test run per QA round
 

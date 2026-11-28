@@ -8,7 +8,7 @@ WF="$PLUGIN_ROOT/workflows/investigating.js"
 DIAG='{"root_cause":"the cache key ignores the locale","evidence":"trace shows no locale in the key","confidence":"high","rejected":["the template"],"fix":"add the locale to the cache key","unknowns":[],"refused":[]}'
 EVID='{"reproduction":"","hypotheses":[],"refused":[]}'
 DONE='{"status":"fixed","summary":"s","root_cause":"the cache key ignores the locale","files":["src/cache.js"],"commit":"abc1234","regression_test":"tests/cache.bats","refused":[]}'
-TA='{"files":["tests/cache.bats"],"cases":[{"name":"locale in the key","behaviour":"two locales do not share a page","regression":"locale dropped from the key","principle":"R12"}],"not_written":[],"red_run":{"command":"bats tests/cache.bats","exit":1,"tail":"not ok 1"},"blockers":[],"refused":[]}'
+TA='{"files":["tests/cache.bats"],"cases":[{"name":"locale in the key","behaviour":"two locales do not share a page","regression":"locale dropped from the key","principle":"R12"}],"not_written":[],"red_run":{"command":"bats tests/cache.bats","exit":1,"tail":"not ok 1"},"blockers":[],"notes":[],"refused":[]}'
 WRITER='adw-light:adw-test-writer'
 
 set_args() {
@@ -98,7 +98,7 @@ unusable_result_blocks_the_fix() {
   expect "$out" '[.calls[].opts.label] == ["tests regression","debugger fix"]'
   expect "$out" '.calls[0].opts.agentType == $ta and .calls[1].opts.agentType == "vbw:debugger"' --arg ta "$WRITER"
   expect "$out" '.calls[0].opts.phase == "Fix"'
-  expect "$out" '(.calls[0].opts.schema.required | sort) == ["blockers","cases","files","not_written","red_run","refused"]'
+  expect "$out" '(.calls[0].opts.schema.required | sort) == ["blockers","cases","files","not_written","notes","red_run","refused"]'
   expect "$out" '(.calls[0].opts.schema.properties.cases.items.required | sort) == ["behaviour","name","principle","regression"]'
   expect "$out" '(.calls[0].opts.schema.properties.red_run.required | sort) == ["command","exit","tail"]'
   expect "$out" '(.calls[0].opts.schema.properties.not_written.items.required | sort) == ["name","reason"]'
@@ -165,4 +165,24 @@ unusable_result_blocks_the_fix() {
   out=$(run_wf "$(set_args '{"models":{"debugger":"sonnet","tests":"opus"},"effort":{"debugger":{"fix":"high"},"tests":{"write":"low"}}}')" "$(fix_resp "$TA")")
   expect "$out" '[.calls[] | select(.opts.agentType == $ta) | .opts | [.model, .effort]] == [["opus", "low"]]' --arg ta "$WRITER"
   expect "$out" '(.calls[] | select(.opts.agentType == $ta) | .opts) |= del(.model, .effort) | .calls == $u.calls' --arg ta "$WRITER" --argjson u "$unset_out"
+}
+
+# Principle: Check the call count and the arguments of each mocked call.
+@test "the test author schema requires notes and red_run and says what a blocker is" {
+  local out
+  out=$(run_wf "$(set_args '{}')" "$(fix_resp "$TA")")
+  expect "$out" '[.calls[] | select(.opts.agentType == $ta)][0].opts.schema
+    | (.required | index("notes") != null and index("red_run") != null)
+      and (.properties.blockers.description | type == "string" and (gsub("\\s"; "") | length > 0))' --arg ta "$WRITER"
+}
+
+# Principle: Act, then check the state of the system under test or its collaborators through the public API.
+@test "test author notes leave the Debugger fix running, and the result and the log hold them" {
+  local ta out
+  ta=$(printf '%s' "$TA" | jq -c '.notes = ["helper lint finding"]')
+  out=$(run_wf "$(set_args '{}')" "$(fix_resp "$ta")")
+  expect "$out" '[.calls[].opts.label] == ["tests regression","debugger fix"]
+    and .result.fixed.status == "fixed"
+    and .result.regression.notes == $ta.notes
+    and any(.logs[]; contains($ta.notes[0]))' --argjson ta "$ta"
 }
