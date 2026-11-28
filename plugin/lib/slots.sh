@@ -252,11 +252,17 @@ slots_look() {
 # on; a run inside a unit on this same store: nested (no slots of its own); a
 # store that cannot be used: off, said once on stderr.
 slots_open() {
-  local why rc
+  local why rc dir
   SLOTS_STATE=off
-  SLOTS_DIR="$(vbw_claude_dir)/vbw"
-  SLOTS_FILE="$SLOTS_DIR/slots.json"
   SLOTS_LIMIT=$(vbw_machine_limit)
+  if ! dir=$(vbw_claude_dir); then
+    SLOTS_DIR=
+    SLOTS_FILE=
+    printf "vbw: the computer-wide limit was not in force: no Claude config folder holds the slot store, as neither CLAUDE_CONFIG_DIR nor HOME is set; this run was limited by check_jobs (%s) alone\n" "$(vbw_check_jobs || printf 1)" >&2
+    return 0
+  fi
+  SLOTS_DIR="$dir/vbw"
+  SLOTS_FILE="$SLOTS_DIR/slots.json"
   if [ "${VBW_SLOT_STORE:-}" = "$SLOTS_FILE" ]; then SLOTS_STATE=nested; return 0; fi
   why="cannot write $SLOTS_FILE"
   if mkdir -p "$SLOTS_DIR" 2> /dev/null && slots_lock; then

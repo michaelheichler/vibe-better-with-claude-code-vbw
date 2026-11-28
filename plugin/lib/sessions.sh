@@ -9,8 +9,8 @@
 # unreadable. Exit 0 always.
 sessions_registry() {
   local dir f files=()
-  dir="$(vbw_claude_dir)/sessions"
-  for f in "$dir"/*.json; do
+  dir=$(vbw_claude_dir) || { printf '[]\n'; return 0; }
+  for f in "$dir/sessions"/*.json; do
     [ -f "$f" ] && files+=("$f")
   done
   if [ ${#files[@]} -eq 0 ]; then
@@ -39,8 +39,10 @@ sessions_registry() {
 # the same rule to the id Claude Code hands them); anything else prints nothing and
 # returns 1, so an id from the environment never names a file outside that folder.
 sessions_record_path() {
+  local dir
   [[ "${1:-}" =~ ^[A-Za-z0-9_-]+$ ]] || return 1
-  printf '%s/vbw/sessions/%s\n' "$(vbw_claude_dir)" "$1"
+  dir=$(vbw_claude_dir) || return 1
+  printf '%s/vbw/sessions/%s\n' "$dir" "$1"
 }
 
 # sessions_name SID: the newest updatedAt entry's name, cleaned, or nothing.

@@ -141,7 +141,9 @@ vbw_clone_settings_file() {
 
 # The user defaults sit in the Claude config folder because every project on this computer shares them.
 vbw_user_defaults_file() {
-  vbw_out '%s/vbw/defaults.json\n' "$(vbw_claude_dir)"
+  local dir
+  dir=$(vbw_claude_dir) || return 1
+  vbw_out '%s/vbw/defaults.json\n' "$dir"
 }
 
 VBW_USER_DEFAULTS_EMPTY='{"models":{},"efforts":{}}'
@@ -149,7 +151,7 @@ VBW_USER_DEFAULTS_EMPTY='{"models":{},"efforts":{}}'
 # A damaged file reads as the empty layer with nothing on stderr, because skills read with 2>&1.
 vbw_user_defaults() {
   local file out
-  file=$(vbw_user_defaults_file)
+  file=$(vbw_user_defaults_file) || file=""
   if [ ! -f "$file" ]; then vbw_out '%s\n' "$VBW_USER_DEFAULTS_EMPTY"; return 0; fi
   out=$(jq -cn --rawfile raw "$file" "$(cat "$VBW_LIB/defaults.jq")"' $raw | user_defaults' 2> /dev/null) || out=$VBW_USER_DEFAULTS_EMPTY
   vbw_out '%s\n' "${out:-$VBW_USER_DEFAULTS_EMPTY}"
@@ -162,7 +164,7 @@ vbw_tests_layer() {
   local common clone=/dev/null user out
   common=$(git -C "${VBW_ROOT:-.}" rev-parse --path-format=absolute --git-common-dir 2> /dev/null) || common=""
   if [ -n "$common" ] && [ -f "$common/vbw/settings.json" ] && [ -r "$common/vbw/settings.json" ]; then clone="$common/vbw/settings.json"; fi
-  user=$(vbw_user_defaults_file)
+  user=$(vbw_user_defaults_file) || user=""
   [ -f "$user" ] && [ -r "$user" ] || user=/dev/null
   out=$(jq -cn --rawfile c "$clone" --rawfile u "$user" "$(cat "$VBW_LIB/defaults.jq")"' tests_layer($c; $u)' 2> /dev/null) || out=$VBW_TESTS_LAYER_EMPTY
   vbw_out '%s\n' "${out:-$VBW_TESTS_LAYER_EMPTY}"
@@ -197,13 +199,17 @@ vbw_cores() {
 
 # vbw_claude_dir: the user's Claude config folder: CLAUDE_CONFIG_DIR when set,
 # else ~/.config/claude-code when that folder exists, else ~/.claude.
+# Without both, status 1 and silence, because skills read stderr with 2>&1.
 vbw_claude_dir() {
+  local home="${HOME:-}"
   if [ -n "${CLAUDE_CONFIG_DIR:-}" ]; then
     printf '%s\n' "$CLAUDE_CONFIG_DIR"
-  elif [ -d "$HOME/.config/claude-code" ]; then
-    printf '%s\n' "$HOME/.config/claude-code"
+  elif [ -z "$home" ]; then
+    return 1
+  elif [ -d "$home/.config/claude-code" ]; then
+    printf '%s\n' "$home/.config/claude-code"
   else
-    printf '%s\n' "$HOME/.claude"
+    printf '%s\n' "$home/.claude"
   fi
 }
 

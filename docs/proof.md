@@ -170,6 +170,8 @@ Each check, each project command and each test file takes one slot while it
 runs. The slots live in `<claude-config-dir>/vbw/slots.json`, where
 `<claude-config-dir>` is `CLAUDE_CONFIG_DIR` if set, else `~/.config/claude-code`
 if that folder exists, else `~/.claude`. The file exists only while runs use it.
+With neither `CLAUDE_CONFIG_DIR` nor `HOME` set there is no store, and the run
+says so once on stderr and runs under `check_jobs` alone.
 
 VBW's own bookkeeping takes slots too, so it counts in the limit. A unit's slot
 also covers its read tracking: it is taken before the access times are reset
