@@ -30,10 +30,12 @@ load helper
 
 # Principle: The test fails when a real bug enters the code it exercises.
 @test "cmd-config.sh is the only shipped file outside core.sh that calls vbw_settings_file_update, and it passes it the user defaults file" {
-  local callers
+  local callers src="$PLUGIN_ROOT/lib/cmd-config.sh" vars targets
   callers=$(grep -rlE 'vbw_settings_file_update' "$PLUGIN_ROOT/bin" "$PLUGIN_ROOT/lib" "$PLUGIN_ROOT/hooks" "$PLUGIN_ROOT/scripts" | grep -vxF "$PLUGIN_ROOT/lib/core.sh" || true)
   [ "$callers" = "$PLUGIN_ROOT/lib/cmd-config.sh" ] || { echo "callers: $callers"; false; }
-  grep -qE 'vbw_settings_file_update[^#]*vbw_user_defaults_file' "$PLUGIN_ROOT/lib/cmd-config.sh"
+  vars=$(grep -oE '[A-Za-z_][A-Za-z0-9_]*=\$\(vbw_user_defaults_file\)' "$src" | cut -d= -f1 | sort -u | paste -sd'|' -)
+  targets=$(grep -oE 'vbw_settings_file_update[[:space:]]+[^[:space:]]+' "$src" | awk '{print $2}')
+  [ -n "$targets" ] && ! printf '%s\n' "$targets" | grep -vxE "\"?\\\$\(vbw_user_defaults_file\)\"?|\"?\\\$\{?(${vars:-\$\(vbw_user_defaults_file\)})\}?\"?" || { echo "targets: $targets from: $vars"; false; }
 }
 
 @test "R185 (F218): the session-start hook writes its record only under the documented folder" {
