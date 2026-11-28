@@ -269,7 +269,7 @@ vbw_settings_file_update() {
   lock="${file%.json}.lock"
   vbw_lock_take "$lock" "$label"
   [ -f "$file" ] || { printf '{}\n' > "$file"; } 2> /dev/null || vbw_die "cannot write $file"
-  tmp=$(mktemp "${file%.json}.XXXXXX") || vbw_die "cannot write ${file%/*}"
+  tmp=$(mktemp "${file%/*}/${file##*/}.XXXXXX") || vbw_die "cannot write ${file%/*}"
   vbw_guard_add file "$tmp"
   # The slurp refuses an empty, blank or many-document file, because jq exits 0 on those with no object to save.
   jq -s ${@+"$@"} 'if length == 1 and (.[0] | type) == "object" then [.[0] | ('"$filter"')] else [] end
