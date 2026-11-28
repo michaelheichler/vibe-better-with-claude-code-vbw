@@ -14,8 +14,6 @@
 # records that run in the store as vbw prove would, says so, and judges that
 # list. It accepts (exit 0, {rule: {req, k}, none, at, head} written under
 # the plan) only a run with a read list, no git flag, and no read file or
-# listed folder covered by a files entry of any plan of the requirement (done
-# or not): an entry matches a read file when it is the same path, a folder
 # entry (dir/) containing it, or "*"; it matches a listed folder when it covers
 # that folder or is a file directly inside it. Otherwise it refuses, writes
 # nothing, and names what could break the rule. The contract fingerprint never
@@ -23,6 +21,7 @@
 
 load helper
 load fixture-helper
+bats_require_minimum_version 1.5.0
 
 built_project() {
   vbw_setup
@@ -129,6 +128,44 @@ no_reads() {
   says "a rule" "C2 reads src/pay.sh (P1.1)" "break the rule in that code instead"
   # The run was still made and kept for the next judgement.
   run_of C2 | jq -e '.status == "pass" and (.reads | index("src/pay.sh") != null)' || { run_of C2; false; }
+}
+
+p1_1_status_beside_docs_plan_p1_2_of_r1_r2() {
+  edit_record '(.plans[] | select(.id == "P1.1")).status = "'"$1"'"
+    | (.plans[] | select(.id == "P1.2")) |= (.role = "docs" | .reqs = ["R1", "R2"] | .files = ["docs/decisions.md"])'
+  "$VBW" approve > /dev/null
+}
+
+# Principle: Write an integration test for each happy path through a controller, plus each edge case that no unit test reaches.
+@test "T10: a rule --none from a docs plan is accepted when its check reads only files of done plans: entry {rule, none, at, head} under the named plan, stdout names the done plan" {
+  p1_1_status_beside_docs_plan_p1_2_of_r1_r2 done
+  run --separate-stderr "$VBW" mutate P1.2 R2.1 --none "only P1.1 builds src/pay.sh, and P1.1 is done" < /dev/null
+  [ "$status" -eq 0 ] || { echo "$output"; echo "$stderr"; false; }
+  says P1.1
+  breaks P1.2 | jq -e 'length == 1 and (.[0] | (keys | sort) == ["at", "head", "none", "rule"]
+    and .rule == {req: "R2", k: 1} and (.head | test("^[0-9a-f]{40}$")))' || { breaks P1.2; false; }
+  [ "$(breaks P1.1)" = '[]' ] || { breaks P1.1; false; }
+}
+
+# Principle: The test fails when a real bug enters the code it exercises.
+@test "T10: the same --none is refused while the plan that builds the read file is not done: nothing written, stderr names the file and that plan" {
+  local sum
+  p1_1_status_beside_docs_plan_p1_2_of_r1_r2 building
+  sum=$(record_sum)
+  run --separate-stderr "$VBW" mutate P1.2 R2.1 --none "only P1.1 builds src/pay.sh" < /dev/null
+  refused "$sum"
+  [[ "$stderr" == *"src/pay.sh"* && "$stderr" == *"P1.1"* ]] || { echo "$stderr"; false; }
+}
+
+# Principle: A test must verify what the code does for its client, never how it does it.
+@test "T10: a check that reads a file of the named plan is refused even when the named plan is done" {
+  local sum
+  edit_record '(.plans[] | select(.id == "P1.1")).status = "done"'
+  "$VBW" approve > /dev/null
+  sum=$(record_sum)
+  run --separate-stderr "$VBW" mutate P1.1 R2.1 --none "nothing to break" < /dev/null
+  refused "$sum"
+  [[ "$stderr" == *"src/pay.sh"* && "$stderr" == *"P1.1"* ]] || { echo "$stderr"; false; }
 }
 
 @test "R203: a check that reads a plan file inside a submodule is refused the same way, naming the file by its project path" {

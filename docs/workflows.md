@@ -313,16 +313,22 @@ cannot fail, and QA would otherwise find it one round at a time.
   check and three ways out: make it pass and commit, `--check ID`, or `--none
   REASON` naming the plan that completes the rule. `--none REASON` on a task
   records that the task has no behaviour a test could notice.
-- **A rule with no code to break** (`Rn.k --none REASON`): a rule may be
-  recorded `--none` only when its check reads nothing that any plan of its
-  requirement builds, for example a check that judges a measurement kept as a
-  decision in the record. The kernel verifies this from the check's recorded
-  read list (the run store in the clone, where every proof keeps what each unit
-  read; the command runs the check once in a clean copy when the store has no
-  current run). The rule is accepted only when the list names no file and no
-  listed folder that a `files` entry of any plan of the requirement covers, done
-  or not. Otherwise it refuses, writes nothing, names each file with its plan
-  and ends "break the rule in that code instead". It also refuses a run that
+- **A rule with no code to break** (`Rn.k --none REASON`): the builder may
+  record a rule `--none` only when its check reads nothing that the named plan
+  or a plan of its requirement not yet done builds. One example is a check that
+  judges a measurement kept as a decision in the record. Another is a check
+  that reads only code of done plans. No build changes a done plan's code any
+  more, so a documentation plan that completes a requirement can record
+  `--none` for a rule whose code a finished plan built. The kernel verifies
+  this from the check's recorded read list (the run store in the clone, where
+  every proof keeps what each unit read, and the command runs the check once
+  in a clean copy when the store has no current run). The kernel accepts the
+  rule only when the list names no file and no listed folder that a `files`
+  entry of the named plan, or of a plan of the requirement not yet done,
+  covers. When the list names files that only done plans cover, the accepting
+  line names each such file with its plan. Otherwise it refuses, writes
+  nothing, names each file with its plan and ends
+  "break the rule in that code instead". It also refuses a run that
   reads the project through git ("reads the project through git, so its files
   are unknown") and a run with no read list (the file system recorded none).
   The verdict has one limit, and the accepting line says it: a check that only
@@ -412,10 +418,11 @@ What is broken at each tier: docs/rigor.md.
 ### Mutation survivors with a test author
 
 When `test_author` names an agent, Dev and Docs still edit each break out right
-after `vbw mutate`, but they do not strengthen check files. A break that stayed
-green goes into the `survivors` list of their result, and they run neither
-`vbw plan done` nor `vbw plan block` for it. Without a test author, or when no
-break survives, the workflow makes no extra call.
+after `vbw mutate`, but they do not strengthen check files. When a rule break
+stays green, they first run `vbw mutate PLAN Rn.k --none REASON`. A break the
+kernel refuses goes into the `survivors` list of their result. They then run
+`vbw plan done` and keep in `survivors` only the rules it still lists. Without
+a test author, or when no break survives, the workflow makes no extra call.
 
 For each plan with survivors, the workflow groups them by check file and starts
 one test author per file, all at the same time, labelled `tests <plan> <file>`.
@@ -425,9 +432,9 @@ catches the break.
 
 The workflow then reruns the plan's Dev or Docs once, labelled
 `dev (rerun <round>) <plan>` or `docs (rerun <round>) <plan>`. The rerun commits
-each strengthened file, repeats the same breaks with `vbw mutate`, edits each out
-again and runs `vbw plan done` once every break is red. The strengthened files
-wait for one approval.
+each strengthened file, repeats the same breaks with `vbw mutate` and edits each
+out again. Then it runs `vbw plan done` and reports in `survivors` only the
+rules it still lists. The strengthened files wait for one approval.
 
 A break that is still green after the rerun goes through one more round of test
 author calls and a rerun. If one is still green after that, the workflow reports
