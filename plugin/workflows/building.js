@@ -206,9 +206,9 @@ ${breaks.map(describeBreak).join('\n')}`).join('\n\n')
   const finish = failures.length
     ? `Do not repeat breaks for the failed handoffs. Run vbw plan block ${id} with these reasons as written:
 ${failures.join('\n')}`
-    : `Run vbw plan done ${id} once every break is red and removed. If a break stays green, report it in survivors. ${round === MUTATION_ROUNDS
-      ? `Then run vbw plan block ${id} "<rule, what you tried>".`
-      : 'Return without recording plan done or plan block for a survivor.'}`
+    : `Once every break is edited out, keep in survivors every task break that stays green. If no task break stayed green, run vbw plan done ${id} and keep in survivors only the rules it still lists. ${round === MUTATION_ROUNDS
+      ? `If a survivor remains, run vbw plan block ${id} "<rule or task, what you tried>".`
+      : 'Do not run vbw plan block for them.'}`
   return `Execute VBW plan ${id}. Start with: vbw show plan ${id}; then ${SINCE(id)}
 
 This is mutation handoff round ${round} of ${MUTATION_ROUNDS}. Do not repeat the build tasks or write or edit test or check files. Return [] in survivors if none remain.
@@ -245,7 +245,7 @@ const results = await pipeline(plans, async id => {
   const m = (cell && cell.models && cell.models[role]) || models[role]
   const tier = cell && cell.tier
   const mutate = tier === 'standard' || tier === 'deep' ? ` This plan's rigor tier: ${tier}. Do the mutation step of your instructions before vbw plan done.` : ''
-  const testNote = testAuthor ? `\n\nThe test author is ${testAuthor}. Do not write or edit any test or check file. Edit each mutation break out right after vbw mutate. Report breaks that stayed green in survivors instead of strengthening the checks. If any survive, do not run vbw plan done or vbw plan block for them in this call. Return [] in survivors if none remain.` : ''
+  const testNote = testAuthor ? `\n\nThe test author is ${testAuthor}. Do not write or edit any test or check file. Edit each mutation break out right after vbw mutate. When a rule break stays green, first run vbw mutate ${id} Rn.k --none "<reason>". Report a break the kernel refuses in survivors instead of strengthening the checks. Report every task break that stays green in survivors too. If no task break stayed green, run vbw plan done ${id} and drop from survivors every rule it no longer lists. If one did, leave vbw plan done to the rerun. Do not run vbw plan block for them in this call. Return [] in survivors if none remain.` : ''
   const built = await ask(`Execute VBW plan ${id}. Start with: vbw show plan ${id}; then ${SINCE(id)}${mutate}${role === 'dev' ? packNote(id) : ''}${testNote}${voice}`,
     Object.assign({ agentType: `vbw:${role}`, label: `${role} ${id}`, phase: 'Build', schema: BUILD_RESULT },
       testAuthor ? { schema: BUILD_SURVIVORS } : {}, m ? { model: m } : {}, effortOf(role, 'build')))

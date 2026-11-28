@@ -65,7 +65,20 @@ section_states() { section "$1" "$2" | grep -Eiq -- "$3" || { echo "${1##*/} '$2
   states "$DOCS/record.md" 'head.*40'
 }
 
+survivors_line_runs_rule_none_then_plan_done() {
+  grep -F '`survivors`' "$1" | grep -E -- 'R([0-9]+|n)\.([0-9]+|k) --none.*`survivors`' | grep -qF 'vbw plan done' \
+    || { echo "${1##*/} has no survivors line naming the rule form of --none first and vbw plan done:"; grep -F '`survivors`' "$1"; return 1; }
+}
+
+# Principle: A machine token passes, for example a rule id, a JSON key, an enum value, or an exit code.
+@test "T10: docs.md names the rule form Rn.k --none, and its survivors line tries it before reporting a survivor, then runs vbw plan done" {
+  states "$PLUGIN_ROOT/agents/docs.md" 'R([0-9]+|n)\.([0-9]+|k) --none'
+  survivors_line_runs_rule_none_then_plan_done "$PLUGIN_ROOT/agents/docs.md"
+}
+
+# Principle: Every agent must check behavior when adding or changing assertions.
 @test "R203: the Dev uses the rule form of --none only for a rule whose check reads nothing the plans build, and knows the kernel verifies it" {
+  survivors_line_runs_rule_none_then_plan_done "$DEV"
   states "$DEV" 'R[0-9]+\.[0-9]+ --none'
   states "$DEV" '--none.*(only|solely).*(check|test).*(reads|read list).*(nothing|none|no file)|(check|test).*(reads|read list).*(nothing|none|no file).*--none'
   states "$DEV" '--none[^.]*(only|solely)[^.]*(kernel (verifies|checks|proves|judges)|verified by (vbw|the kernel))'

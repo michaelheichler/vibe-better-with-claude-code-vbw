@@ -113,6 +113,69 @@ line() { show | grep -Eq -- "$1" || { echo "no line matches $1:"; show; return 1
   [ "$status" -eq 0 ] || { echo "$output"; false; }
 }
 
+p1_1_done_then_docs_plan_p1_2_committed_in_run() {
+  VBW_SESSION_ID=s1 "$VBW" run end > /dev/null
+  edit_record '.plans[0].status = "done"
+    | .plans += [{id: "P1.2", phase: "P1", title: "Decisions", reqs: ["R1"], files: ["docs/decisions.md"], after: [], status: "planned", role: "docs", tasks: ["decide"]}]'
+  "$VBW" approve > /dev/null
+  VBW_SESSION_ID=s1 "$VBW" run start build P1.2 > /dev/null
+  mkdir -p docs
+  printf 'decided\n' > docs/decisions.md
+  "$VBW" commit P1.2 "docs(lab): decisions" > /dev/null
+}
+
+# Principle: Use state based if it changes state that a client can see.
+@test "T10: a docs plan whose rules' checks read only a done plan's files records --none for each, and plan done exits 0 listing no rule" {
+  p1_1_done_then_docs_plan_p1_2_committed_in_run
+  "$VBW" mutate P1.2 R1.1 --none "the check reads only the record" < /dev/null > /dev/null
+  "$VBW" mutate P1.2 R1.2 --none "only P1.1 builds src/pay.sh, and P1.1 is done" < /dev/null > /dev/null
+  run env VBW_SESSION_ID=s1 "$VBW" plan done P1.2 < /dev/null
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [[ "$output" != *"R1.1"* && "$output" != *"R1.2"* ]] || { echo "$output"; false; }
+  [ "$(status_of P1.2)" = done ]
+}
+
+p1_1_done_beside_p1_2_with_more_committed() {
+  VBW_SESSION_ID=s1 "$VBW" run end > /dev/null
+  edit_record '.plans += [{id: "P1.2", phase: "P1", title: "More", reqs: ["R1"], files: ["src/more.sh"], after: [], status: "planned", role: "dev", tasks: ["more"]}]'
+  "$VBW" approve > /dev/null
+  VBW_SESSION_ID=s1 "$VBW" run start build P1.1 P1.2 > /dev/null
+  printf 'echo more\n' > src/more.sh
+  "$VBW" commit P1.2 "feat(lab): more" > /dev/null
+  done_ok
+}
+
+p1_2_records_a_survivor_of_r1_2() {
+  printf 'echo less\n' > src/more.sh
+  run "$VBW" mutate P1.2 R1.2 "prints less" src/more.sh < /dev/null
+  git checkout -q -- src/more.sh
+  [ "$status" -eq 1 ] || { echo "$output"; return 1; }
+}
+
+p1_2_owes_r1_2_until_p1_1_breaks_it_red() {
+  run "$VBW" plan done P1.2 < /dev/null
+  [ "$status" -ne 0 ] && [[ "$output" == *"R1.2"* ]] || { echo "$output"; return 1; }
+  run "$VBW" mutate P1.2 R1.1 --none "the check reads only the record" < /dev/null
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  red R1.2
+  run "$VBW" plan done P1.2 < /dev/null
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$(status_of P1.2)" = done ]
+}
+
+# Principle: Use a parameterized test for several inputs.
+@test "T10: with no survivor recorded, plan done lists R1.2 until another plan's red break covers it" {
+  p1_1_done_beside_p1_2_with_more_committed
+  p1_2_owes_r1_2_until_p1_1_breaks_it_red
+}
+
+# Principle: Use a parameterized test for several inputs.
+@test "T10: with a survivor of R1.2 recorded, plan done judges R1.2 the same: listed until another plan's red break covers it" {
+  p1_1_done_beside_p1_2_with_more_committed
+  p1_2_records_a_survivor_of_r1_2
+  p1_2_owes_r1_2_until_p1_1_breaks_it_red
+}
+
 @test "R203: at express, plan done asks for no mutation check" {
   tier express
   done_ok

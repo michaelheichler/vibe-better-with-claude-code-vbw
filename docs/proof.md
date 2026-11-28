@@ -1826,9 +1826,14 @@ suite therefore pays for the checks a break needs, not for every check.
   At express it asks for nothing. A survivor alone covers nothing.
 
 - A rule whose check judges only the record (a measurement kept as a decision,
-  for example) has no code to break. It is recorded with `vbw mutate PLAN Rn.k
-  --none REASON` after the kernel verifies the check's read list against the
-  files of the requirement's plans: the list must name none of them. The command
+  for example) has no code to break. The builder records it with `vbw mutate
+  PLAN Rn.k --none REASON` after the kernel verifies the check's read list
+  against the files of PLAN and of the requirement's plans not yet done: the
+  list must name none of them. The kernel also accepts a check that reads code
+  of done plans of the requirement, while no plan still to build, of any
+  requirement, covers that code, and the accepting line names those files with
+  their plans. A plan of another requirement not yet done that covers such a
+  file refuses the rule, named beside the file. The command
   may run the check once in a clean copy of the committed code, with read
   tracking on, and records that run in the store as a proof would. When no
   current run is recorded, it first prints one line naming the check and why it

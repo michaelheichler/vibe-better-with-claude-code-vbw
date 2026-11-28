@@ -148,15 +148,17 @@ mutate_rule_none() {
     PROOFREUSE_STORE=$(proofreuse_store_read)
   fi
   checks_end
-  # The judgement: the run's read list against the files of every plan of the requirement, done or not.
-  verdict=$(printf '%s' "$record" | jq -c --arg q "$req" --arg k "$req.$rk" --arg id "$check" --slurpfile st <(printf '%s' "$PROOFREUSE_STORE") '
+  # $pl and $op refuse reads, because a plan not done may change that code.
+  verdict=$(printf '%s' "$record" | jq -c --arg p "$plan" --arg q "$req" --arg k "$req.$rk" --arg id "$check" --slurpfile st <(printf '%s' "$PROOFREUSE_STORE") '
     def fcov($f): . as $x | $x == $f or $x == "*" or (($x | endswith("/")) and ($f | startswith($x)));
     def dcov($d): . as $x | $x == $d or $x == "*" or $x == ($d + "/")
       or (($x | endswith("/")) and (($d + "/") | startswith($x)))
       or ((if ($x | test("/")) then ($x | sub("/[^/]*$"; "")) else "." end) == $d);
     def plural($n; $w): "\($n) \($w)" + (if $n == 1 then "" else "s" end);
     $st[0].runs["check:" + $id] as $e
-    | [.plans[] | select(.reqs | index($q) != null)] as $pl
+    | [.plans[] | select((.reqs | index($q) != null) and (.id == $p or .status != "done"))] as $pl
+    | [.plans[] | select((.reqs | index($q) != null) and .id != $p and .status == "done")] as $dn
+    | [.plans[] | select((.reqs | index($q) == null) and .status != "done")] as $op
     | ($pl | map(select(.files | index("*") != null) | .id)) as $stars
     | if $e == null then {refuse: "\($k): \($id) has no recorded run: it did not run (vbw show contract lists check files waiting for approval)"}
       elif ($e.reads | type) != "array" then {refuse: "\($k): \($id) has no read list: the file system recorded none"}
@@ -164,8 +166,10 @@ mutate_rule_none() {
       else
         $e.reads as $rd
         | [($e.dirs // [])[] | if type == "object" then .path else . end] as $dr
-        | [$rd[] as $f | {n: $f, p: [$pl[] | select(any(.files[]; fcov($f))) | .id]} | select(.p | length > 0)] as $fh
-        | [$dr[] as $d | {n: $d, p: [$pl[] | select(any(.files[]; dcov($d))) | .id]} | select(.p | length > 0)] as $dh
+        | [$rd[] as $f | {n: $f, p: ([$pl[] | select(any(.files[]; fcov($f))) | .id]
+            + (if any($dn[]; any(.files[]; fcov($f))) then [$op[] | select(any(.files[]; fcov($f))) | .id] else [] end))} | select(.p | length > 0)] as $fh
+        | [$dr[] as $d | {n: $d, p: ([$pl[] | select(any(.files[]; dcov($d))) | .id]
+            + (if any($dn[]; any(.files[]; dcov($d))) then [$op[] | select(any(.files[]; dcov($d))) | .id] else [] end))} | select(.p | length > 0)] as $dh
         | def item: (.p - $stars) as $o | select($o | length > 0) | "\(.n) (\($o | join(", ")))";
           if ($fh | length) + ($dh | length) > 0 then
             ([$fh[] | item]) as $fi | ([$dh[] | item]) as $di
@@ -174,7 +178,12 @@ mutate_rule_none() {
                 + (if ($di | length) > 0 then (if ($fi | length) > 0 then " and lists " else " lists " end) + ($di | join(", ")) else "" end)
                 + (if ($stars | length) > 0 then "; " + ($stars | join(", ")) + (if ($stars | length) == 1 then " covers" else " cover" end) + " every file" else "" end)
                 + ": break the rule in that code instead")}
-          else {ok: "\($k) recorded: \($id) read \(plural($rd | length; "file")) and \(plural($dr | length; "folder")), none of them of \($q)'"'"'s plans (\($pl | map(.id) | join(", "))); a check that only tests whether a plan file exists is not detected"} end
+          else
+            ([$rd[] as $f | {n: $f, p: [$dn[] | select(any(.files[]; fcov($f))) | .id]} | select(.p | length > 0) | "\(.n) (\(.p | join(", ")))"]
+              + [$dr[] as $d | {n: $d, p: [$dn[] | select(any(.files[]; dcov($d))) | .id]} | select(.p | length > 0) | "\(.n) (\(.p | join(", ")))"]) as $old
+            | {ok: ("\($k) recorded: \($id) read \(plural($rd | length; "file")) and \(plural($dr | length; "folder")), none of them of \($p) or of \($q)'"'"'s plans not done (\($pl | map(.id) | join(", ")))"
+                + (if ($old | length) > 0 then "; it reads code that only done plans build, and no plan still to build shares it: " + ($old | join(", ")) else "" end)
+                + "; a check that only tests whether a plan file exists is not detected")} end
       end')
   # A git-read excuse prints one line, so the notice of the one run joins it; every other answer prints it first.
   if [ -n "$ranmsg" ] && [ "$(printf '%s' "$verdict" | jq '.git == true')" != true ]; then
