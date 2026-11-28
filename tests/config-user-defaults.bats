@@ -1,5 +1,7 @@
 #!/usr/bin/env bats
 
+bats_require_minimum_version 1.5.0
+
 load helper
 load fixture-helper
 
@@ -86,6 +88,16 @@ damaged_reads_as_profile() {
   printf '%s' "$effort" | jq -e --slurpfile e "$EFFORTS" '. == $e[0].balanced' > /dev/null || { echo "config effort: $effort"; false; }
   vbw_run next --json
   [ "$status" -eq 0 ] || { echo "$output"; false; }
+  printf '%s' "$output" | jq -e --slurpfile e "$EFFORTS" '.effort == $e[0].balanced' > /dev/null || { echo "next --json: $output"; false; }
+}
+
+damaged_set_refused() {
+  user_raw "$1"
+  cp "$DEFAULTS" "$TEST_ROOT/before.json"
+  run --separate-stderr "$VBW" config set --user model.dev opus < /dev/null
+  [ "$status" -ne 0 ] || { echo "exit $status, stdout: $output"; false; }
+  [ -z "$output" ] || { echo "stdout: $output"; false; }
+  cmp "$DEFAULTS" "$TEST_ROOT/before.json"
 }
 
 doctor_warning_names_defaults() {
@@ -390,6 +402,38 @@ doctor_warns_about() {
   models_are '.tests == "sonnet"'
   config_has_line "model.tests: sonnet (clone)"
   config_has_line "effort.tests: high (user)"
+}
+
+# Principle: Feed input, check the return value.
+@test "a clone tests effort wins over the user one in config effort, next --json and its source" {
+  user_set effort.tests high
+  "$VBW" config set effort.tests low > /dev/null
+  efforts_are '[.tests | .. | strings] | unique == ["low"]'
+  next_is '[.effort.tests | .. | strings] | unique == ["low"]'
+  config_has_line "effort.tests: low (clone)"
+}
+
+# Principle: A machine token passes, for example a rule id, a JSON key, an enum value, or an exit code.
+@test "a clone tests effort set back to default shows the user one" {
+  user_set effort.tests high
+  "$VBW" config set effort.tests low > /dev/null
+  "$VBW" config set effort.tests default > /dev/null
+  config_has_line "effort.tests: high (user)"
+}
+
+# Principle: Use a parameterized test for several inputs.
+@test "--user set on an empty defaults file is refused and leaves the file as it was" {
+  damaged_set_refused ''
+}
+
+# Principle: Use a parameterized test for several inputs.
+@test "--user set on a whitespace-only defaults file is refused and leaves the file as it was" {
+  damaged_set_refused $' \n\t\n'
+}
+
+# Principle: Use a parameterized test for several inputs.
+@test "--user set on a defaults file holding two JSON documents is refused and leaves the file as it was" {
+  damaged_set_refused '{} {}'
 }
 
 # Principle: The test stays green when you restructure the code without changing its behavior.

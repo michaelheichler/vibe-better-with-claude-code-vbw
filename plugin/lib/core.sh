@@ -265,7 +265,10 @@ vbw_settings_file_update() {
   [ -f "$file" ] || { printf '{}\n' > "$file"; } 2> /dev/null || vbw_die "cannot write $file"
   tmp=$(mktemp "${file%.json}.XXXXXX") || vbw_die "cannot write ${file%/*}"
   vbw_guard_add file "$tmp"
-  jq ${@+"$@"} "$filter" "$file" > "$tmp" 2> /dev/null || vbw_die "$label file is damaged ($file); delete it and set again"
+  # The slurp refuses an empty, blank or many-document file, because jq exits 0 on those with no object to save.
+  jq -s ${@+"$@"} 'if length == 1 and (.[0] | type) == "object" then [.[0] | ('"$filter"')] else [] end
+    | if length == 1 and (.[0] | type) == "object" then .[0] else error("not one JSON object") end' "$file" > "$tmp" 2> /dev/null \
+    || vbw_die "$label file is damaged ($file): it must hold one JSON object; delete it and set again"
   mv "$tmp" "$file"
   vbw_guard_drop "$tmp"
   vbw_guard_drop "$lock"

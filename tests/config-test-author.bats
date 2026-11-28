@@ -1,5 +1,7 @@
 #!/usr/bin/env bats
 
+bats_require_minimum_version 1.5.0
+
 load helper
 
 setup() {
@@ -47,6 +49,16 @@ set_tests_role() {
 store_raw_settings() {
   mkdir -p "${SETTINGS%/*}"
   printf '%s' "$1" > "$SETTINGS"
+}
+
+# Principle: The test fails when a real bug enters the code it exercises.
+@test "test_author set on an empty clone settings file is refused and leaves the file as it was" {
+  store_raw_settings ''
+  cp "$SETTINGS" "$TEST_ROOT/before.json"
+  run --separate-stderr "$VBW" config set test_author adw-light:adw-test-writer < /dev/null
+  [ "$status" -ne 0 ] || { echo "exit $status, stdout: $output"; false; }
+  [ -z "$output" ] || { echo "stdout: $output"; false; }
+  cmp "$SETTINGS" "$TEST_ROOT/before.json"
 }
 
 # Principle: Use a parameterized test for several inputs.
