@@ -139,22 +139,40 @@ vbw_clone_settings_file() {
   vbw_out '%s/vbw/settings.json\n' "$common"
 }
 
-VBW_TEST_AUTHOR_FILTER='strings | select(test("\\A(?!vbw:)([A-Za-z0-9._-]+:)?[A-Za-z0-9._-]+\\z"))'
-
-vbw_test_author() {
-  local file
-  file=$(vbw_clone_settings_file) || return 1
-  jq -rs 'select(length == 1) | .[0] | objects | .test_author | '"$VBW_TEST_AUTHOR_FILTER" "$file" 2> /dev/null || :
+# The user defaults sit in the Claude config folder because every project on this computer shares them.
+vbw_user_defaults_file() {
+  vbw_out '%s/vbw/defaults.json\n' "$(vbw_claude_dir)"
 }
 
-# Because test_author is per clone, its model and effort live there too.
+VBW_USER_DEFAULTS_EMPTY='{"models":{},"efforts":{}}'
+
+# A damaged file reads as the empty layer with nothing on stderr, because skills read with 2>&1.
+vbw_user_defaults() {
+  local file out
+  file=$(vbw_user_defaults_file)
+  if [ ! -f "$file" ]; then vbw_out '%s\n' "$VBW_USER_DEFAULTS_EMPTY"; return 0; fi
+  out=$(jq -cn --rawfile raw "$file" "$(cat "$VBW_LIB/defaults.jq")"' $raw | user_defaults' 2> /dev/null) || out=$VBW_USER_DEFAULTS_EMPTY
+  vbw_out '%s\n' "${out:-$VBW_USER_DEFAULTS_EMPTY}"
+}
+
+VBW_TESTS_LAYER_EMPTY='{"author":null,"author_from":null,"model":null,"model_from":null,"effort":null,"effort_from":null}'
+
+# next and config need the author and the tests role together, so one git process and one jq read both files.
+vbw_tests_layer() {
+  local common clone=/dev/null user out
+  common=$(git -C "${VBW_ROOT:-.}" rev-parse --path-format=absolute --git-common-dir 2> /dev/null) || common=""
+  if [ -n "$common" ] && [ -f "$common/vbw/settings.json" ] && [ -r "$common/vbw/settings.json" ]; then clone="$common/vbw/settings.json"; fi
+  user=$(vbw_user_defaults_file)
+  [ -f "$user" ] && [ -r "$user" ] || user=/dev/null
+  out=$(jq -cn --rawfile c "$clone" --rawfile u "$user" "$(cat "$VBW_LIB/defaults.jq")"' tests_layer($c; $u)' 2> /dev/null) || out=$VBW_TESTS_LAYER_EMPTY
+  vbw_out '%s\n' "${out:-$VBW_TESTS_LAYER_EMPTY}"
+}
+
+# A caller that already holds the layer passes it, so the files are not read twice.
 vbw_tests_role() {
-  local file role
-  file=$(vbw_clone_settings_file) || return 1
-  role=$(jq -cs 'if length == 1 and (.[0] | type) == "object" then .[0] else {} end
-    | [(.tests_model | strings | select(. != "") | {model: .}), (.tests_effort | strings | select(IN("low", "medium", "high", "xhigh", "max")) | {effort: .})]
-    | add // {}' "$file" 2> /dev/null) || role='{}'
-  vbw_out '%s\n' "$role"
+  local layer="${1:-}"
+  [ -n "$layer" ] || layer=$(vbw_tests_layer)
+  printf '%s' "$layer" | jq -c '{model, effort} | with_entries(select(.value != null))'
 }
 
 # vbw_cores_ok N: N is a whole number of at least 1: digits only, no leading
@@ -237,25 +255,32 @@ vbw_check_jobs_source() {
   fi
 }
 
-# vbw_clone_setting_set KEY JSON|default: atomic, locked change of one key of
-# this clone's settings file; "default" removes the key, JSON is the new value.
-vbw_clone_setting_set() {
-  local file tmp lock
-  file=$(vbw_clone_settings_file)
-  mkdir -p "${file%/*}"
-  lock="${file%/*}/settings.lock"
-  vbw_lock_take "$lock" "this clone's settings"
-  [ -f "$file" ] || printf '{}\n' > "$file"
-  tmp=$(mktemp "${file%/*}/settings.XXXXXX") || vbw_die "cannot write ${file%/*}"
+# Both settings files take this locked rename, so a second writer or a crash never leaves half a file.
+vbw_settings_file_update() {
+  local file="$1" label="$2" filter="$3" tmp lock
+  shift 3
+  mkdir -p "${file%/*}" 2> /dev/null || vbw_die "cannot write ${file%/*}"
+  lock="${file%.json}.lock"
+  vbw_lock_take "$lock" "$label"
+  [ -f "$file" ] || { printf '{}\n' > "$file"; } 2> /dev/null || vbw_die "cannot write $file"
+  tmp=$(mktemp "${file%.json}.XXXXXX") || vbw_die "cannot write ${file%/*}"
   vbw_guard_add file "$tmp"
-  if [ "$2" = default ]; then
-    jq --arg k "$1" 'del(.[$k])' "$file" > "$tmp" 2> /dev/null
-  else
-    jq --arg k "$1" --argjson n "$2" '.[$k] = $n' "$file" > "$tmp" 2> /dev/null
-  fi || vbw_die "this clone's settings file is damaged ($file); delete it and set again"
+  # The slurp refuses an empty, blank or many-document file, because jq exits 0 on those with no object to save.
+  jq -s ${@+"$@"} 'if length == 1 and (.[0] | type) == "object" then [.[0] | ('"$filter"')] else [] end
+    | if length == 1 and (.[0] | type) == "object" then .[0] else error("not one JSON object") end' "$file" > "$tmp" 2> /dev/null \
+    || vbw_die "$label file is damaged ($file): it must hold one JSON object; delete it and set again"
   mv "$tmp" "$file"
   vbw_guard_drop "$tmp"
   vbw_guard_drop "$lock"
+}
+
+# vbw_clone_setting_set KEY JSON|default: atomic, locked change of one key of
+# this clone's settings file; "default" removes the key, JSON is the new value.
+vbw_clone_setting_set() {
+  local file
+  file=$(vbw_clone_settings_file) || return 1
+  if [ "$2" = default ]; then vbw_settings_file_update "$file" "this clone's settings" 'del(.[$k])' --arg k "$1"
+  else vbw_settings_file_update "$file" "this clone's settings" '.[$k] = $n' --arg k "$1" --argjson n "$2"; fi
 }
 
 # vbw_check_jobs_set N|default: atomic, locked change of check_jobs.

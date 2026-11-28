@@ -20,6 +20,7 @@ cmd_doctor() {
   doctor_claude
   doctor_updates
   doctor_sessions
+  doctor_user_defaults
   doctor_statusline
   if VBW_ROOT=$(git rev-parse --show-toplevel 2> /dev/null); then
     doctor_project
@@ -188,6 +189,27 @@ doctor_sessions() {
   else
     doctor_line info "session names: Claude Code's list of chats ($dir) not found: run holders are shown by their id"
   fi
+}
+
+# Only doctor and vbw config report a damaged user defaults file, because every other reader drops the bad entries quietly.
+doctor_user_defaults() {
+  local file kind text out
+  file=$(vbw_user_defaults_file)
+  if [ ! -f "$file" ]; then
+    doctor_line info "user defaults: none ($file does not exist, and vbw config set --user KEY VALUE makes it)"
+    return 0
+  fi
+  if [ ! -r "$file" ]; then
+    doctor_line warn "user defaults: $file cannot be read, so VBW ignores it" "make $file readable, or remove it"
+    return 0
+  fi
+  out=$(jq -rn --rawfile raw "$file" "$(cat "$VBW_LIB/defaults.jq")"' $raw | (defaults_problems | map("warn\t" + .)) as $p
+    | if $p == [] then ($raw | user_defaults | "ok\t\(.models | length) models, \(.efforts | length) efforts\(if .test_author then ", test author \(.test_author)" else "" end)") else $p[] end' 2> /dev/null) \
+    || out="warn"$'\t'"it could not be read"
+  while IFS=$'\t' read -r kind text; do
+    if [ "$kind" = ok ]; then doctor_line ok "user defaults: $file ($text)"
+    else doctor_line warn "user defaults: $file: $text" "fix or remove it in $file, or set it again with vbw config set --user KEY VALUE"; fi
+  done <<< "$out"
 }
 
 doctor_statusline() {

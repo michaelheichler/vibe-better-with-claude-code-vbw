@@ -41,6 +41,9 @@ cdir=${CLAUDE_CONFIG_DIR:-}
 if [ -z "$cdir" ]; then
   if [ -d "$HOME/.config/claude-code" ]; then cdir="$HOME/.config/claude-code"; else cdir="$HOME/.claude"; fi
 fi
+# The user defaults reach the team line as raw text, because a builtin test costs no process and the one jq cleans it.
+ud=(--arg ud "")
+[ ! -f "$cdir/vbw/defaults.json" ] || [ ! -r "$cdir/vbw/defaults.json" ] || ud=(--rawfile ud "$cdir/vbw/defaults.json")
 
 # vbw_project_of DIR: sets root to the project of a session started in DIR, the
 # nearest folder up that holds .git (walked without a git process), or DIR itself
@@ -206,7 +209,7 @@ errf=/dev/null
 [ ! -d "$root/.vbw/runtime" ] || errf="$root/.vbw/runtime/statusline.err"
 { : > "$errf"; } 2> /dev/null || errf=/dev/null
 render() {
-  jq -nr --slurpfile registry <(registry) --argjson cc "$input" --arg branch "$branch" --arg color "$color" --arg legacy "$legacy" --arg sid "$sid" --argjson deadpid "$1" --argjson agents "$agents" --slurpfile profiles "$plugin/lib/profiles.json" -f "$here/statusline.jq" \
+  jq -nr --slurpfile registry <(registry) --argjson cc "$input" --arg branch "$branch" --arg color "$color" --arg legacy "$legacy" --arg sid "$sid" --argjson deadpid "$1" --argjson agents "$agents" --slurpfile profiles "$plugin/lib/profiles.json" "${ud[@]}" -f "$here/statusline.jq" \
     "$plugin/.claude-plugin/plugin.json" "$recfile" "$end" \
     "$root/.vbw/runtime/next.json" "$end" "$root/.vbw/runtime/step.json" "$end" "$auto" 2> "$errf"
 }

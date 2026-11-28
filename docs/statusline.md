@@ -46,8 +46,8 @@ Sonnet 5.5 │ 10m22s (API 5m55s) │ main │ VBW 2.0.6 │ CC 2.1.286
    has no record: `/vbw:vibe to start` (this line, then lines 3 to 5).
 2. **Agents or team** (VBW projects, Claude Code before 2.1.287 only): while agents work, each one in its role's
    colour (architect magenta, lead blue, dev green, qa yellow, scout cyan,
-   debugger red, docs pink) with its label and model. Otherwise the team: each role's model from the profile and
-   any per-role override (`/vbw:config`), the profile, and how much VBW does on
+   debugger red, docs pink) with its label and model. Otherwise the team: each role's model from the profile,
+   your user defaults and the project's per-role overrides (`/vbw:config`), the profile, and how much VBW does on
    its own. An agent counts as working when its transcript, next to the
    session's, changed in the last minute; its `.meta.json` names its role,
    label and model. From Claude Code 2.1.287 this line is left out, because

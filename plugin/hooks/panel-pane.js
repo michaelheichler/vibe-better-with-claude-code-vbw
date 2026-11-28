@@ -220,7 +220,7 @@ function body(ui, input, tab, act) {
       renderTimeline(ui, timelineModel({ run: st.run, now, steps: st.steps, step: st.step, width: width - 4 })),
       renderRuns(ui, runsModel({ runs: st.leases, steps: st.steps, sessionCost: st.cost, now, width: Math.max(20, width - 4), fresh: marks, motion: input.motion })))
     case 'sessions': return renderSessions(ui, sessionsModel({ registry, root: st.root, sessionId: st.sessionId, lease: isObj(rec) ? rec.lease : null, stored, now, width: Math.max(10, width - 4), plans: isObj(rec) ? rec.plans : null }))
-    case 'settings': return renderSettings(ui, settingsModel({ settings: st.settings, record: rec, now, fresh: marks, motion: input.motion }), act)
+    case 'settings': return renderSettings(ui, settingsModel({ settings: st.settings, now, fresh: marks, motion: input.motion }), act)
     default: return null
   }
 }

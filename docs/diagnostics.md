@@ -28,6 +28,8 @@ In a VBW project the doctor also prints one info line naming the branch the next
 
 When VBW's last record commit was refused (a pre-commit hook, say) and still stands, the doctor prints one warning with the time and the hook's first line of reason, `VBW's files could not be committed at <HH:MM>: <reason>`, and the way on: fix what the hook flagged, allow it in the checker's settings, or commit the VBW files yourself, then run `vbw next` (docs/next.md, The commit step). When a refused approval left nothing to commit, the way on is to fix what the hook flagged and run `vbw approve` again, and the failure stands until a VBW commit succeeds. With no such failure it says nothing of it.
 
+The doctor reads your user defaults (`<claude-config-dir>/vbw/defaults.json`, docs/workflows.md, User defaults). With no file it prints an info line. With a clean file it prints an ok line with the number of models and efforts. For a file that is not a JSON object, and for each entry VBW leaves out (an unknown key or role, a bad level, a Haiku QA, a value that is not text), it prints a warning naming the file and the problem, and a fix line naming the file. These warnings never fail the doctor.
+
 VBW needs `jq 1.7 or newer`. The doctor prints the installed version as `jq <version>`. With an older jq it fails the line, names the version, and gives the fix: download a current jq from github.com/jqlang/jq/releases; on Debian 12, run `apt install -t bookworm-backports jq`. Every other `vbw` command refuses an older jq up front with the same message and writes nothing; the doctor still shows its full report.
 
 ### Project state

@@ -488,8 +488,11 @@ check_jobs       [ − ]  6  [ + ]  default
   `autonomy_cap`, `check_jobs` (with the computer-wide limit under it),
   `command_timeout` and `check_budget`.
 - A role's model row is named by the role, in the role's colour (the setting
-  is `model.<role>`), and says `(set by you)` when you chose its model;
-  otherwise the profile picks it.
+  is `model.<role>`). It says `(set by you)` when the project chose its model,
+  and `(your default)` when it comes from your user defaults
+  (`vbw config set --user`, docs/workflows.md). Otherwise the profile picks it.
+  The panel reads the source from `vbw config` and never edits a user default:
+  a press sets the project's value.
 - `check_jobs` and `sound` apply to this clone, as does the CLI-only
   `test_author` setting. The autonomous run applies to this chat. The status
   line and Dynamic workflows apply to this computer. Git shares the other panel settings with the project.

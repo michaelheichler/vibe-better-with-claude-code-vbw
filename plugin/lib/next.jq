@@ -12,6 +12,8 @@
 # $tiers (slurped: [table]; lib/tiers.json: profile -> tier -> cell).
 # $next_phase: the next free phase number (next_phase_number, lib/cmd-next.sh, worked out from the whole record, decision texts included).
 # $effort: the current profile's effort table (lib/effort.sh), passed through as `effort`.
+# $user: the user defaults (lib/defaults.jq user_defaults), whose dev and qa models sit under the project's.
+# $tests_layer: lib/defaults.jq tests_layer, whose author is passed through as `test_author`.
 # $approved_doc (slurped: [] or [doc]): the last approved contract of this clone, read only while the
 # current one is not approved (lib/cmd-approve.sh writes it). $prev: the last answer's text (runtime/next.json, "" when none).
 # Output: {action, gate, instruction, detail, requirements (the active milestone's: id, text, proof), rigor, profile}, and on a gate
@@ -85,10 +87,10 @@ def red_first_round($ids): . as $r
 | ([.phases[] | select(.milestone != $m) | .reqs[]?] | unique) as $built_before
 | (all($current[]; .proof == "human" and (.id as $i | $built_before | index($i) != null))) as $only_moved
 # Rigor: each current phase's tier (standard when it has none) with its cell of
-# the profile (lib/tiers.json); the user's model overrides win over the cell's.
-| ((.settings.models // {}) | {dev, qa} | with_entries(select(.value != null))) as $override
+# the profile (lib/tiers.json); the user defaults, then the project's model overrides, win over the cell's.
+| ((($user.models // {}) + (.settings.models // {})) | {dev, qa} | with_entries(select(.value != null))) as $override
 | ([.phases[] | select(.milestone == $m) | . as $ph | ($ph.tier // "standard") as $t
-    | {key: $ph.id, value: ({tier: $t} + $tiers[0][$r.settings.profile][$t] | .models += $override | .models |= (if ((.qa // "" | ascii_downcase | contains("haiku"))) then .qa = "sonnet" else . end))}]
+    | {key: $ph.id, value: ({tier: $t} + $tiers[0][$r.settings.profile][$t] | .models += $override | .models |= qa_floor)}]
    | from_entries) as $rigor
 # Built phases QA must check again (VBW 1's QA mandate; lib/qa.jq): failed,
 # never passed, their inputs changed, or building on a phase that was. A built phase needs QA
@@ -192,7 +194,7 @@ def red_first_round($ids): . as $r
 | $n + (if $with_round then {round: {tiers: $tiers_qa, focus: ([$to_verify[] | select(($qa.focus // {})[.] != null) | {key: ., value: $qa.focus[.]}] | from_entries),
     red_first: red_first_round($to_verify),
     deviations: ([$to_verify[] | select(($qa.deviations // {})[.] != null) | {key: ., value: $qa.deviations[.]}] | from_entries), suite: (if (.commands.test // null) == null then null else (.commands.test) as $cmd | (if .evidence.commands.test == null then {command: "test", status: "not run"} else .evidence.commands.test | (if (.command // "") == "" then .command = ($cmd | join(" ")) else . end) end) end)}} else {} end) + {next_phase: $next_phase, effort: $effort, requirements: [$current[] | {id, text, proof}], rigor: $rigor, qa: ($qa | {recheck, standing, interleaved, problems}), declined: [(.project.declined // [])[].text], profile: ({level: "small scripts or no-code", depth: "plain with technical terms explained", involvement: "options with a recommendation"} + ($profile | with_entries(select(.value != null or .key == "kept" or .key == "pending"))) + {ask: ([$n.action] | inside(["spec","convert"]) and ($profile.interviewed | not))})}
-| . + {test_author: (if $test_author == "" then null else $test_author end)}
+| . + {test_author: $tests_layer.author}
 # When VBW first reached this gate (R189): the last answer's since while the same action and
 # detail stand, so a restart or another session never moves it; a new gate starts now.
 | if .gate then . + {since: (($prev | try fromjson catch null) as $p

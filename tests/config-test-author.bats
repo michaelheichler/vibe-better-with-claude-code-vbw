@@ -1,5 +1,7 @@
 #!/usr/bin/env bats
 
+bats_require_minimum_version 1.5.0
+
 load helper
 
 setup() {
@@ -47,6 +49,16 @@ set_tests_role() {
 store_raw_settings() {
   mkdir -p "${SETTINGS%/*}"
   printf '%s' "$1" > "$SETTINGS"
+}
+
+# Principle: The test fails when a real bug enters the code it exercises.
+@test "test_author set on an empty clone settings file is refused and leaves the file as it was" {
+  store_raw_settings ''
+  cp "$SETTINGS" "$TEST_ROOT/before.json"
+  run --separate-stderr "$VBW" config set test_author adw-light:adw-test-writer < /dev/null
+  [ "$status" -ne 0 ] || { echo "exit $status, stdout: $output"; false; }
+  [ -z "$output" ] || { echo "stdout: $output"; false; }
+  cmp "$SETTINGS" "$TEST_ROOT/before.json"
 }
 
 # Principle: Use a parameterized test for several inputs.
@@ -133,7 +145,7 @@ store_raw_settings() {
 # Principle: A test must verify what the code does for its client, never how it does it.
 @test "vbw config lists the stored test_author" {
   "$VBW" config set test_author my.plugin:tests_v2 > /dev/null
-  config_lists_test_author my.plugin:tests_v2
+  config_lists_test_author "my.plugin:tests_v2 (clone)"
 }
 
 # Principle: The test fails when a real bug enters the code it exercises.
@@ -192,8 +204,8 @@ store_raw_settings() {
   set_tests_role
   vbw_run config
   [ "$status" -eq 0 ] || { echo "$output"; false; }
-  printf '%s\n' "$output" | grep -qx "model.tests: opus" || { echo "$output"; false; }
-  printf '%s\n' "$output" | grep -qx "effort.tests: high" || { echo "$output"; false; }
+  printf '%s\n' "$output" | grep -qx "model.tests: opus (clone)" || { echo "$output"; false; }
+  printf '%s\n' "$output" | grep -qx "effort.tests: high (clone)" || { echo "$output"; false; }
 }
 
 # Principle: The test fails when a real bug enters the code it exercises.

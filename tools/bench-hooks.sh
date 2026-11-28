@@ -115,7 +115,7 @@ NOMINAL_WHEN="November 2026"
 case_labels() {
   local input n
   for input in $GUARD_INPUTS; do printf 'guard (%s)\n' "$input"; done
-  printf '%s\n' 'guard (test author)'
+  printf '%s\n' 'guard (test author)' 'guard (test author, user defaults)'
   for input in $GUARD_INPUTS; do printf 'guard (%s, large record)\n' "$input"; done
   printf '%s\n' 'guard (tools, main session)'
   printf '%s\n' 'guard (cross-project)'
@@ -123,7 +123,7 @@ case_labels() {
   for n in $SIZES; do
     for input in $GUARD_INPUTS; do printf 'guard (%s, %s checks)\n' "$input" "$n"; done
   done
-  printf '%s\n' 'status line' 'status line (large record)' 'status line (step running)' 'status line (VBW off)' 'status line (no project)' 'status line (loaded copy)'
+  printf '%s\n' 'status line' 'status line (large record)' 'status line (step running)' 'status line (user defaults)' 'status line (VBW off)' 'status line (no project)' 'status line (loaded copy)'
 }
 
 # ONLY is the selector; SELECTED is "|" and every asked-for label followed by "|".
@@ -182,6 +182,9 @@ trap 'rm -rf "$work"' EXIT
 trap 'echo "bench-hooks: stopped at line $LINENO (status $?)" >&2' ERR
 hooks_json="$PLUGIN/hooks/hooks.json"
 export CLAUDE_PLUGIN_ROOT="$PLUGIN" CLAUDE_PROJECT_DIR="$work"
+# Empty, because the host's user defaults file must not change a guard's input.
+export CLAUDE_CONFIG_DIR="$work/claude-config"
+mkdir -p "$CLAUDE_CONFIG_DIR"
 
 # reference_files DIR (R231): the reference program and document, written from the bench's
 # own text into DIR: reference.jq (about 45 KB, the size of the shipped Bash guard and the programs.jq it includes, built
@@ -669,9 +672,9 @@ guards() {
       jq -c --arg o "$work" --arg d "$dir" 'walk(if type == "string" and startswith($o) then $d + .[($o | length):] else . end)' \
         "$work/$input.json" > "$file"
     fi
-    if [ "$input$label" = 'test author' ]; then
+    if [ "$input$label" = 'test author' ] || [ "$input$label" = 'test author, user defaults' ]; then
       if ! sh -c "$hook" < "$file" | jq -es '.[0].hookSpecificOutput | .permissionDecision == "deny" and (.permissionDecisionReason | contains("bench:writer"))' > /dev/null; then
-        printf 'guard (test author): expected a denial naming bench:writer\n' >&2
+        printf 'guard (%s%s): expected a denial naming bench:writer\n' "$input" "$label" >&2
         status=1
       fi
     fi
@@ -689,10 +692,7 @@ guards() {
   done
 }
 
-# statusline DIR LABEL [step]: the status line's CPU per call (the whole process
-# tree, startup included) for a session in the project at DIR. With "step" a
-# running build's note (R190, .vbw/runtime/step.json) is on disk, and the bench
-# fails when the step's end time did not show in the first line.
+# A mode checks its effect first, so the measure never silently leaves it out.
 statusline() {
   local dir="$1" label="$2" cmd total line first errline
   selected "status line$label" || return 0
@@ -726,6 +726,17 @@ statusline() {
             printf 'status line%s: statusline.err: %s\n' "$label" "$errline" >&2
           done < "$dir/.vbw/runtime/statusline.err"
         fi
+        status=1 ;;
+    esac
+  fi
+  if [ "${3:-}" = defaults ]; then
+    mkdir -p "$cfg/vbw"
+    jq -nc '{models: {dev: "fable"}, efforts: {dev: "high"}}' > "$cfg/vbw/defaults.json"
+    first=$(CLAUDE_CONFIG_DIR="$cfg" NO_COLOR=1 bash "$PLUGIN/scripts/vbw-statusline.sh" < "$work/statusline.json" 2> /dev/null) || first=""
+    case "$first" in
+      *"fable ● dev"*) ;;
+      *)
+        printf 'status line%s: the team line did not take the user default, so the measure left the defaults file out\n' "$label" >&2
         status=1 ;;
     esac
   fi
@@ -864,6 +875,14 @@ if selected 'guard (test author)'; then
   guards "$work" " author" test
   rm -f "$work/.git/vbw/settings.json"
 fi
+if selected 'guard (test author, user defaults)'; then
+  mkdir -p "$work/user-config/vbw"
+  jq -nc '{test_author: "bench:writer"}' > "$work/user-config/vbw/defaults.json"
+  jq -nc --arg d "$work" '{tool_name: "Write", cwd: $d, session_id: "bench", agent_id: "x1", agent_type: "vbw:dev", tool_input: {file_path: "tests/pay.test.js"}}' > "$work/test.json"
+  rm -f "$work/.git/vbw/settings.json"
+  ( export CLAUDE_CONFIG_DIR="$work/user-config"; guards "$work" " author, user defaults" test; exit "$status" ) || status=1
+  rm -rf "$work/user-config"
+fi
 guards "$large" ", large record"
 # The main session's call of any tool, the path every chat tool call pays: the tools hook passes nothing on and reads no project file.
 if selected 'guard (tools, main session)'; then
@@ -928,6 +947,7 @@ for n in $SIZES; do guards "$work/checks-$n" ", $n checks"; done
 statusline "$work" ""
 statusline "$large" " (large record)"
 statusline "$work" " (step running)" step
+statusline "$work" " (user defaults)" defaults
 handback
 noproject
 loaded

@@ -14,12 +14,26 @@ load helper
   grep -qF 'CLAUDE_ENV_FILE' "$g"
 }
 
-@test "R185 (F218): AGENTS.md's nothing-outside-the-project rule names four exceptions (R285: the session's env file the fourth), the session record among them" {
+# Principle: The test fails when a real bug enters the code it exercises.
+@test "R185 (F218): AGENTS.md's nothing-outside-the-project rule names five exceptions, the session record and the user defaults file among them" {
   local a="$REPO_ROOT/AGENTS.md" line
   line=$(grep 'Nothing outside the project' "$a")
-  [[ "$line" == *"Four exceptions"* ]]
-  [[ "$line" == *"vbw/sessions/"* ]]
-  [[ "$line" == *"R185"* ]]
+  [[ "$line" == *"Five exceptions"* && "$line" == *"vbw/sessions/"* && "$line" == *"R185"* && "$line" == *"vbw/defaults.json"* ]] || { echo "$line"; false; }
+}
+
+# Principle: The test fails when a real bug enters the code it exercises.
+@test "docs/guards.md names the user defaults file as an allowed write outside the project, with the one command that writes it" {
+  local g="$REPO_ROOT/docs/guards.md"
+  grep -qF '<claude-config-dir>/vbw/defaults.json' "$g"
+  grep -qF 'vbw config set --user' "$g"
+}
+
+# Principle: The test fails when a real bug enters the code it exercises.
+@test "cmd-config.sh is the only shipped file outside core.sh that calls vbw_settings_file_update, and it passes it the user defaults file" {
+  local callers
+  callers=$(grep -rlE 'vbw_settings_file_update' "$PLUGIN_ROOT/bin" "$PLUGIN_ROOT/lib" "$PLUGIN_ROOT/hooks" "$PLUGIN_ROOT/scripts" | grep -vxF "$PLUGIN_ROOT/lib/core.sh" || true)
+  [ "$callers" = "$PLUGIN_ROOT/lib/cmd-config.sh" ] || { echo "callers: $callers"; false; }
+  grep -qE 'vbw_settings_file_update[^#]*vbw_user_defaults_file' "$PLUGIN_ROOT/lib/cmd-config.sh"
 }
 
 @test "R185 (F218): the session-start hook writes its record only under the documented folder" {
